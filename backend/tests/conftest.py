@@ -9,6 +9,7 @@ os.environ['SCHEDULER_ENABLED'] = 'false'
 os.environ['APP_USERNAME'] = ''
 os.environ['APP_PASSWORD'] = ''
 os.environ['TUSHARE_TOKEN'] = ''
+os.environ['TUSHARE_ENABLED'] = 'false'
 
 from app.db import Base, engine
 

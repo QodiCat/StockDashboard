@@ -12,6 +12,7 @@ load_dotenv(ROOT / '.env')
 class Config:
     database_url = os.getenv('DATABASE_URL') or f'sqlite:///{(ROOT / "data/market.db").as_posix()}'
     token = os.getenv('TUSHARE_TOKEN', '')
+    tushare_enabled = os.getenv('TUSHARE_ENABLED', 'false').lower() == 'true'
     etf_codes = [s.strip() for s in os.getenv('ETF_CODES', '510300.SH,510500.SH,512100.SH,588000.SH,159915.SZ').split(',') if s.strip()]
     username = os.getenv('APP_USERNAME', '')
     password = os.getenv('APP_PASSWORD', '')

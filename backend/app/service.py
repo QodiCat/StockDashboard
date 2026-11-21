@@ -8,7 +8,8 @@ from sqlalchemy import select
 from .config import config
 from .db import Dataset, IndicatorRun, Session, Setting, TaskLog, utcnow
 from .indicators import EMOTION_WEIGHTS, FUND_WEIGHTS, composite, emotion_label, market_summary, number, percentile, ratio, structure
-from .providers.client import ProviderError, akcall, normalize_pool, normalize_stocks, tushare, tushare_all
+from .providers.client import ProviderError, akcall, normalize_pool, tushare_all
+from .providers.free import fetch_snapshot
 
 TZ = ZoneInfo('Asia/Shanghai')
 LOCK = Lock()
@@ -19,6 +20,10 @@ TASKS = {'calendar': '交易日历', 'stocks': '全市场行情', 'indices': '�
          'limit_up': '涨停池', 'limit_down': '跌停池', 'broken': '炸板池',
          'main': '大盘资金流', 'sectors': '行业资金流', 'concepts': '概念资金流',
          'margin': '融资融券', 'etf': 'ETF 份额规模', 'dragon': '龙虎榜'}
+
+
+def task_enabled(task):
+    return (config.tushare_enabled and bool(config.token)) if task in ('margin', 'etf') else config.akshare
 
 
 def now_cn():
@@ -50,7 +55,7 @@ def latest(kind, day=None, source=None):
             q = q.where(Dataset.trade_date == day)
         if source:
             q = q.where(Dataset.source == source)
-        return db.scalar(q.order_by(Dataset.trade_date.desc(), Dataset.data_time.desc()).limit(1))
+        return db.scalar(q.order_by(Dataset.trade_date.desc(), Dataset.data_time.desc(), Dataset.collected_at.desc()).limit(1))
 
 
 def store(kind, day, payload, source, final=False, data_time=None, slot='daily', quality='ok'):
@@ -97,7 +102,7 @@ def last_trade_date():
     today = now_cn().date().isoformat()
     days = [d['date'] for d in row.payload['rows'] if d['date'] <= today and d['open']] if row else []
     if not days:
-        raise ProviderError('交易日历尚未就绪，请先采集 calendar 并填写 TUSHARE_TOKEN')
+        raise ProviderError('交易日历尚未就绪，请先采集免费交易日历')
     return max(days)
 
 
@@ -114,13 +119,21 @@ def collect(task, day=None):
     """One provider call per task; failure never replaces cached data with zero."""
     if task == 'calendar':
         now = now_cn().date()
-        rows = tushare('trade_cal', exchange='SSE', start_date=(now - timedelta(days=800)).strftime('%Y%m%d'),
-                       end_date=(now + timedelta(days=40)).strftime('%Y%m%d'))
+        rows = akcall('calendar_trade_date_hist_sina')
         if not rows:
             raise ProviderError('交易日历为空')
-        data = [{'date': datetime.strptime(r['cal_date'], '%Y%m%d').date().isoformat(), 'open': bool(int(r['is_open']))} for r in rows]
-        store('calendar', now.isoformat(), {'rows': data}, 'tushare/trade_cal', True)
-        return len(rows)
+        try:
+            open_days = {datetime.fromisoformat(str(r['trade_date'])[:10]).date() for r in rows}
+        except (KeyError, ValueError, TypeError):
+            raise ProviderError('免费交易日历格式异常') from None
+        if max(open_days) < now or min(open_days) > now - timedelta(days=30):
+            raise ProviderError('免费交易日历尚未覆盖当前日期，保留已有日历；不会按工作日推算交易日')
+        # Only fill closed days inside the range actually covered by the provider.
+        start, end = max(min(open_days), now - timedelta(days=2000)), max(open_days)
+        data = [{'date': (start + timedelta(days=i)).isoformat(), 'open': start + timedelta(days=i) in open_days}
+                for i in range((end - start).days + 1)]
+        store('calendar', now.isoformat(), {'rows': data}, 'akshare/sina/calendar', True)
+        return len(data)
     day = day or (disclosure_date() if task in ('margin', 'etf') and now_cn().hour < 15 else last_trade_date())
     compact = day.replace('-', '')
     now = now_cn()
@@ -129,11 +142,16 @@ def collect(task, day=None):
     stamp = now.isoformat()
     slot = 'daily' if final else now.strftime('%H:%M')
     if task in ('stocks', 'indices'):
-        # Live endpoints do not expose an authoritative historical date.
-        if day != now.date().isoformat() or not calendar_day() or not calendar_day()['open']:
-            raise ProviderError('实时接口仅在确认的当前交易日采集，历史行情请使用补录接口')
-        rows = normalize_stocks(akcall('stock_zh_a_spot_em' if task == 'stocks' else 'index_zh_spot_em', **({} if task == 'stocks' else {'symbol': '沪深重要指数'})))
-        store(task, day, {'rows': rows}, source, final, stamp, slot)
+        if day != last_trade_date():
+            raise ProviderError('免费行情仅支持最近交易日快照，不能用于任意历史日补录')
+        snapshot = fetch_snapshot(task, day)
+        rows = snapshot['rows']
+        quote_time = snapshot.pop('data_time')
+        if quote_time > now.isoformat():
+            raise ProviderError('报价时间晚于当前时间，未保存异常行情')
+        final = day < now.date().isoformat() or (now.hour >= 16 and all(r['quote_time'][11:16] >= '15:00' for r in rows if (r.get('amount') or 0) > 0))
+        slot = 'daily' if final else quote_time[11:16]
+        store(task, day, snapshot, 'tencent/quotes', final, quote_time, slot)
     elif task in ('limit_up', 'limit_down', 'broken'):
         fn = {'limit_up': 'stock_zt_pool_em', 'limit_down': 'stock_zt_pool_dtgc_em', 'broken': 'stock_zt_pool_zbgc_em'}[task]
         rows = normalize_pool(akcall(fn, date=compact))
@@ -217,6 +235,34 @@ def run_task(task, day=None):
         LOCK.release()
 
 
+def free_preview():
+    """One lock for the complete batch; individual upstream failures remain visible."""
+    if not LOCK.acquire(blocking=False):
+        return {'status': 'busy'}
+    results = {}
+    try:
+        for task in ('calendar', 'stocks', 'indices', 'main', 'limit_up', 'limit_down', 'broken', 'dragon'):
+            try:
+                count = collect(task)
+                results[task] = {'status': 'ok', 'records': count}
+                with Session.begin() as db:
+                    db.add(TaskLog(task=task, status='ok', records=count))
+                if task == 'stocks':
+                    recalculate(emit_signals=False)
+            except Exception as exc:
+                message = str(exc) if isinstance(exc, ProviderError) else f'采集失败：{type(exc).__name__}'
+                results[task] = {'status': 'error', 'message': message}
+                with Session.begin() as db:
+                    db.add(TaskLog(task=task, status='error', message=message))
+                if task == 'calendar' and calendar_day() is None:
+                    break
+        # Existing valid data survives failures; scores still require sufficient samples.
+        recalculate(emit_signals=False)
+        return {'status': 'ok' if all(r['status'] == 'ok' for r in results.values()) else 'partial', 'tasks': results}
+    finally:
+        LOCK.release()
+
+
 def recalculate(stocks=None, emit_signals=True):
     stocks = stocks or latest('stocks')
     if stocks is None:
@@ -226,7 +272,7 @@ def recalculate(stocks=None, emit_signals=True):
     rows = stocks.payload['rows']
     if cfg['exclude_st']:
         rows = [r for r in rows if 'ST' not in r['name'].upper()]
-    pool_source = 'akshare/eastmoney' if stocks.source == 'akshare/eastmoney' else 'tushare/daily+stk_limit'
+    pool_source = 'akshare/eastmoney' if stocks.source.startswith(('akshare/', 'tencent/')) else 'tushare/daily+stk_limit'
     pools = [latest(k, day, pool_source) for k in ('limit_up', 'limit_down', 'broken')]
     # A final summary requires final dependencies; partial cycles stay provisional.
     is_final = stocks.is_final and all(p and p.is_final for p in pools)

@@ -22,7 +22,7 @@ from sqlalchemy import select
 from .config import ROOT, config
 from .db import Base, Dataset, Session, Setting, SignalEvent, SignalRule, TaskLog, engine
 from .service import (DEFAULTS, LOCK, TASKS, backfill, calendar_day, disclosure_date, envelope, latest, now_cn,
-                      recalculate, records, run_task, settings, structure_data)
+                      recalculate, records, run_task, settings, structure_data, free_preview, task_enabled)
 from .signals import seed
 
 
@@ -55,6 +55,8 @@ def scheduled_tick():
     if '08:30' <= clock < '09:15':
         previous = disclosure_date()
         for task in ('margin', 'etf'):
+            if not task_enabled(task):
+                continue
             if latest(task, previous) is None:
                 run_task(task, previous)
     elif '09:30' <= clock <= '11:30' or '13:00' <= clock <= '15:00':
@@ -62,7 +64,7 @@ def scheduled_tick():
             run_task(task)
     elif '16:00' <= clock < '19:00':
         for task in TASKS:
-            if task == 'calendar':
+            if task == 'calendar' or not task_enabled(task):
                 continue
             with Session() as db:
                 done = db.scalar(select(TaskLog).where(TaskLog.task == task, TaskLog.status == 'ok').order_by(TaskLog.id.desc()).limit(1))
@@ -116,9 +118,9 @@ def indices():
 
 @app.get('/api/v1/market/history')
 @app.get('/api/v1/sentiment/history')
-def history(start: date | None = None, end: date | None = None, limit: int = Query(250, ge=1, le=1000), source: Literal['auto', 'akshare', 'tushare'] = 'auto'):
+def history(start: date | None = None, end: date | None = None, limit: int = Query(250, ge=1, le=1000), source: Literal['auto', 'akshare', 'tencent', 'tushare'] = 'auto'):
     rows = records('summary', start.isoformat() if start else None, end.isoformat() if end else None, final=True)
-    selected = ('akshare' if any('akshare' in r.source for r in rows) else 'tushare') if source == 'auto' else source
+    selected = next((s for s in ('tencent', 'akshare', 'tushare') if any(s in r.source for r in rows)), 'akshare') if source == 'auto' else source
     rows = [r for r in rows if selected in r.source][-limit:]
     return {'data': [{'trade_date': r.trade_date, **r.payload} for r in rows], 'status': 'ok' if rows else 'missing',
             'source': 'indicator-engine/v1', 'data_time': rows[-1].data_time if rows else None, 'error': None}
@@ -279,8 +281,11 @@ def sources():
     with Session() as db:
         logs = db.scalars(select(TaskLog).order_by(TaskLog.id.desc()).limit(200)).all()
     return {'data': [
-        {'name': 'AkShare / 东方财富', 'enabled': config.akshare, 'configured': config.akshare, 'note': '公开接口，无需密钥；需网络可达'},
-        {'name': 'Tushare Pro', 'enabled': bool(config.token), 'configured': bool(config.token), 'note': '需填写 TUSHARE_TOKEN，接口权限由账户积分决定'}],
+        {'name': '免费公开数据 / 新浪 · 腾讯 · 东方财富', 'enabled': config.akshare, 'configured': config.akshare,
+         'note': '无需注册或 Token；新浪交易日历、腾讯行情、东方财富资金与涨跌停池；可在休市时预览最近交易日快照'},
+        {'name': 'Tushare Pro（可选增强）', 'enabled': config.tushare_enabled and bool(config.token),
+         'configured': config.tushare_enabled and bool(config.token), 'optional': True,
+         'note': '免费预览无需启用；全市场历史补录、两融、ETF 需 TUSHARE_ENABLED=true 及有接口权限的 Token'}],
         'logs': [{'task': r.task, 'status': r.status, 'message': r.message, 'records': r.records, 'time': r.created_at.replace(tzinfo=timezone.utc).isoformat()} for r in logs], 'status': 'ok'}
 
 
@@ -291,7 +296,9 @@ def tasks():
         for key, name in TASKS.items():
             log = db.scalar(select(TaskLog).where(TaskLog.task == key).order_by(TaskLog.id.desc()).limit(1))
             result.append({'id': key, 'name': name, 'status': log.status if log else 'waiting',
-                           'message': log.message if log else '', 'last_run': log.created_at.replace(tzinfo=timezone.utc).isoformat() if log else None})
+                           'enabled': task_enabled(key), 'optional': key in ('margin', 'etf'),
+                           'message': (log.message if log else '') if task_enabled(key) else '可选增强功能，免费预览无需采集',
+                           'last_run': log.created_at.replace(tzinfo=timezone.utc).isoformat() if log else None})
     return {'data': result, 'status': 'ok', 'busy': LOCK.locked()}
 
 
@@ -299,10 +306,20 @@ def tasks():
 def retry(task_id: str, background: BackgroundTasks):
     if task_id not in TASKS:
         raise HTTPException(404, '任务不存在')
+    if not task_enabled(task_id):
+        raise HTTPException(400, '此任务属于可选增强，免费预览无需采集')
     if LOCK.locked():
         raise HTTPException(409, '已有采集任务运行中，请等待完成后重试')
     background.add_task(run_task, task_id)
     return {'status': 'queued', 'message': '已加入后台任务，结果见采集日志'}
+
+
+@app.post('/api/v1/data/preview', status_code=202)
+def preview(background: BackgroundTasks):
+    if LOCK.locked():
+        raise HTTPException(409, '已有采集任务运行中，请稍后重试')
+    background.add_task(free_preview)
+    return {'status': 'queued', 'message': '已开始采集免费数据，完成后可查看最近交易日行情'}
 
 
 class BackfillInput(BaseModel):
@@ -318,6 +335,8 @@ class BackfillInput(BaseModel):
 
 @app.post('/api/v1/data/backfill', status_code=202)
 def history_backfill(body: BackfillInput, background: BackgroundTasks):
+    if not config.tushare_enabled or not config.token:
+        raise HTTPException(400, '全市场历史补录属于可选增强；免费版可采集并积累每日快照')
     if LOCK.locked():
         raise HTTPException(409, '已有采集任务运行中，请等待完成后重试')
     background.add_task(backfill, body.start.isoformat(), body.end.isoformat())

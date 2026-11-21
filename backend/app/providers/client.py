@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import time
@@ -32,7 +33,8 @@ def akcall(function, **params):
     def run():
         result = subprocess.run([sys.executable, '-m', 'app.providers.worker'],
                                 input=json.dumps({'function': function, 'params': params}),
-                                capture_output=True, text=True, encoding='utf-8', timeout=config.timeout)
+                                capture_output=True, text=True, encoding='utf-8', timeout=config.timeout,
+                                env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
         if result.returncode:
             raise ProviderError('AkShare 接口失败，请检查依赖、网络或上游字段变更')
         data = json.loads(result.stdout)
@@ -43,6 +45,8 @@ def akcall(function, **params):
 
 
 def tushare(api_name, fields='', **params):
+    if not config.tushare_enabled:
+        raise ProviderError('此功能属于可选增强，请配置 TUSHARE_ENABLED=true 和有权限的 Token；免费预览无需启用')
     if not config.token:
         raise ProviderError('等待填写 TUSHARE_TOKEN')
     def run():

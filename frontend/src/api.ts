@@ -1,5 +1,5 @@
 export type Row = Record<string, unknown>
-export type Envelope<T> = { data: T | null; status: string; error?: string; source?: string; data_time?: string; available_at?: string; is_final?: boolean; logs?: Row[] }
+export type Envelope<T> = { data: T | null; status: string; error?: string; source?: string; data_time?: string; trade_date?: string; available_at?: string; is_final?: boolean; logs?: Row[]; busy?: boolean }
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<Envelope<T>> {
   const response = await fetch(`/api/v1/${path}`, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
   const result = await response.json()

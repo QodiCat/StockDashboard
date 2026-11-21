@@ -10,6 +10,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('serve')
     sub.add_parser('init-db')
+    sub.add_parser('preview')
     collect = sub.add_parser('collect')
     collect.add_argument('task')
     backfill = sub.add_parser('backfill')
@@ -22,6 +23,10 @@ def main():
                     port=int(os.getenv('APP_PORT') or '8000'), workers=1)
         return
     Base.metadata.create_all(engine)
+    if args.command == 'preview':
+        from .service import free_preview
+        print(free_preview())
+        return
     if args.command == 'collect':
         from .service import run_task
         print(run_task(args.task))

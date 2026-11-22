@@ -11,7 +11,35 @@ from ..indicators import number
 
 
 class ProviderError(Exception):
-    pass
+    def __init__(self, message, *, retryable=True):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+# Push2/push2his share an upstream restriction. Do not keep polling during a ban.
+PUSH2_FUNCTIONS = {'stock_fund_flow_market_em', 'stock_fund_flow_sector_rank_em'}
+AK_COOLDOWNS = {}
+RATE_LIMIT_COOLDOWN = 40 * 60
+
+
+def cooldown_key(function):
+    return 'eastmoney/push2' if function in PUSH2_FUNCTIONS else function
+
+
+def check_cooldown(function):
+    remaining = AK_COOLDOWNS.get(cooldown_key(function), 0) - time.monotonic()
+    if remaining > 0:
+        raise ProviderError(f'东方财富接口疑似限流，已暂停请求，约 {(int(remaining) + 59) // 60} 分钟后可重试；保留上一有效数据', retryable=False)
+
+
+AK_ERRORS = {
+    'rate_limited': '东方财富接口疑似限流（连接被断开或 HTTP 429），已暂停请求 40 分钟；请勿连续重试，保留上一有效数据',
+    'dependency': 'AkShare 依赖缺失或导入失败，请检查后端 Python 环境',
+    'timeout': 'AkShare 数据源请求超时，保留上一有效数据',
+    'connection': 'AkShare 数据源连接中断，请检查网络、代理或上游可用性；保留上一有效数据',
+    'schema': 'AkShare 接口返回格式或字段发生变化，请检查接口适配；保留上一有效数据',
+    'unknown': 'AkShare 接口调用失败（未分类异常），保留上一有效数据',
+}
 
 
 def attempt(call):
@@ -19,6 +47,8 @@ def attempt(call):
         try:
             return call()
         except Exception as exc:
+            if isinstance(exc, ProviderError) and not exc.retryable:
+                raise
             if i == config.retries:
                 # Never expose HTTP request bodies, tokens, URLs or raw subprocess output.
                 if isinstance(exc, ProviderError):
@@ -31,12 +61,26 @@ def akcall(function, **params):
     if not config.akshare:
         raise ProviderError('AkShare 已禁用')
     def run():
-        result = subprocess.run([sys.executable, '-m', 'app.providers.worker'],
-                                input=json.dumps({'function': function, 'params': params}),
-                                capture_output=True, text=True, encoding='utf-8', timeout=config.timeout,
-                                env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+        check_cooldown(function)
+        try:
+            result = subprocess.run([sys.executable, '-m', 'app.providers.worker'],
+                                    input=json.dumps({'function': function, 'params': params}),
+                                    capture_output=True, text=True, encoding='utf-8', timeout=config.timeout,
+                                    env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+        except subprocess.TimeoutExpired:
+            raise ProviderError(AK_ERRORS['timeout']) from None
         if result.returncode:
-            raise ProviderError('AkShare 接口失败，请检查依赖、网络或上游字段变更')
+            try:
+                body = json.loads(result.stdout)
+                code = body.get('error', 'unknown') if isinstance(body, dict) else 'unknown'
+                if not isinstance(code, str):
+                    code = 'unknown'
+            except (ValueError, TypeError):
+                code = 'unknown'
+            if code == 'rate_limited':
+                AK_COOLDOWNS[cooldown_key(function)] = time.monotonic() + RATE_LIMIT_COOLDOWN
+            raise ProviderError(AK_ERRORS.get(code, AK_ERRORS['unknown']),
+                                retryable=code in ('timeout', 'connection', 'unknown'))
         data = json.loads(result.stdout)
         if not isinstance(data, list):
             raise ProviderError('上游返回格式异常')

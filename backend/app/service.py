@@ -10,6 +10,7 @@ from .db import Dataset, IndicatorRun, Session, Setting, TaskLog, utcnow
 from .indicators import EMOTION_WEIGHTS, FUND_WEIGHTS, composite, emotion_label, market_summary, number, percentile, ratio, structure
 from .providers.client import ProviderError, akcall, normalize_pool, tushare_all
 from .providers.free import fetch_snapshot
+from .providers.funds import fetch_main_history
 
 TZ = ZoneInfo('Asia/Shanghai')
 LOCK = Lock()
@@ -157,7 +158,14 @@ def collect(task, day=None):
         rows = normalize_pool(akcall(fn, date=compact))
         store(task, day, {'rows': rows}, source, final, stamp if not final else None, slot)
     elif task == 'main':
-        rows = akcall('stock_fund_flow_market_em')
+        try:
+            rows = akcall('stock_fund_flow_market_em')
+        except ProviderError as primary:
+            try:
+                rows = fetch_main_history(day)
+                source = 'eastmoney/h5/history'
+            except ProviderError as fallback:
+                raise ProviderError(f'主接口：{primary}；免费备用：{fallback}', retryable=False) from None
         if not rows:
             raise ProviderError('主力资金返回空集，保留上一有效数据')
         for r in rows:
@@ -167,7 +175,9 @@ def collect(task, day=None):
                 'large_net': '大单净流入-净额', 'medium_net': '中单净流入-净额', 'small_net': '小单净流入-净额'}.items()}
             if payload['main_net'] is None:
                 raise ProviderError('主力资金字段缺失')
-            store('main', d, payload, source, d < now.date().isoformat() or final)
+            row_final = d < now.date().isoformat() or final
+            store('main', d, payload, source, row_final,
+                  None if row_final else stamp, 'daily' if row_final else slot)
     elif task in ('sectors', 'concepts'):
         if day != now.date().isoformat() or not calendar_day() or not calendar_day()['open']:
             raise ProviderError('板块实时接口仅采集当前已确认交易日')
@@ -304,6 +314,8 @@ def recalculate(stocks=None, emit_signals=True):
     summary['dragon_net'] = sum(dragon_values) if dragon_values and all(v is not None for v in dragon_values) else None
     flows = [r for r in records('main', end=day) if r.trade_date <= day]
     flow = flows[-1] if flows and flows[-1].trade_date == day else None
+    if flow:
+        flows = [r for r in flows if r.source == flow.source]
     summary.update(flow.payload if flow else {})
     cal = latest('calendar')
     expected = sorted(r['date'] for r in cal.payload['rows'] if r['open'] and r['date'] <= day)[-5:] if cal else []

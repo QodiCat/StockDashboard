@@ -82,6 +82,8 @@ async def lifespan(app):
     scheduler = BackgroundScheduler(timezone='Asia/Shanghai')
     if config.scheduler:
         scheduler.add_job(scheduled_tick, 'interval', seconds=config.interval, max_instances=1, coalesce=True)
+        from .history_backfill import backfill_recent
+        scheduler.add_job(backfill_recent, 'cron', hour=18, minute=30, max_instances=1, coalesce=True)
         scheduler.start()
     yield
     if scheduler.running:
@@ -106,7 +108,22 @@ def health():
 @app.get('/api/v1/sentiment/overview')
 @app.get('/api/v1/structure/breadth')
 def overview():
-    return envelope(latest('summary'))
+    row = latest('summary')
+    result = envelope(row)
+    reference = latest('reference_summary')
+    if row and reference:
+        reference_data = dict(reference.payload)
+        funded = next((r for r in reversed(records('reference_summary', final=True))
+                       if r.payload['funds']['value'] is not None), None)
+        reference_data['funds_available'] = {'trade_date': funded.trade_date, 'score': funded.payload['funds']} if funded else None
+        result['data'] = {**row.payload, 'history_reference': reference_data}
+    return result
+
+
+@app.get('/api/v1/market/history/reference')
+def reference_history(limit: int = Query(120, ge=1, le=250)):
+    rows = records('reference_summary', final=True)[-limit:]
+    return envelope(rows[-1] if rows else None, {'rows': [r.payload for r in rows]})
 
 
 @app.get('/api/v1/market/indices')
@@ -320,6 +337,15 @@ def preview(background: BackgroundTasks):
         raise HTTPException(409, '已有采集任务运行中，请稍后重试')
     background.add_task(free_preview)
     return {'status': 'queued', 'message': '已开始采集免费数据，完成后可查看最近交易日行情'}
+
+
+@app.post('/api/v1/data/history/free', status_code=202)
+def free_history(background: BackgroundTasks):
+    if LOCK.locked():
+        raise HTTPException(409, '已有采集任务运行中，请稍后重试')
+    from .history_backfill import backfill_recent
+    background.add_task(backfill_recent)
+    return {'status': 'queued', 'message': '已开始补录最近120个交易日免费历史；已保存日期可断点续采'}
 
 
 class BackfillInput(BaseModel):

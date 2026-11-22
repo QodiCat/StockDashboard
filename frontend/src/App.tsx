@@ -4,7 +4,7 @@ import type { EChartsOption } from 'echarts'
 import Chart from './Chart'
 import { api, fmt, time, type Envelope, type Row } from './api'
 
-type Snapshot = { metrics: Record<string, number | null>; emotion: Score; funds: Score; state: string; history_samples: number; formula_version: string; alignment: string; trade_date: string }
+type Snapshot = { metrics: Record<string, number | null>; emotion: Score; funds: Score; state: string; history_samples: number; formula_version: string; alignment: string; trade_date: string; history_reference?: { trade_date: string; emotion: Score; funds: Score; history_samples: number; definitions: string; funds_available?: { trade_date: string; score: Score } | null } }
 type Score = { value: number | null; coverage: number; status: string }
 const navigation = [
   ['overview', '市场总览', Gauge], ['funds', '资金监控', Wallet], ['sentiment', '情绪分析', Activity],
@@ -34,6 +34,7 @@ export default function App() {
   const [error, setError] = useState(''); const [notice, setNotice] = useState('')
   const [overview, setOverview] = useState<Envelope<Snapshot> | null>(null)
   const [history, setHistory] = useState<Snapshot[]>([]); const [indices, setIndices] = useState<Row[]>([])
+  const [referenceHistory, setReferenceHistory] = useState<Snapshot[]>([])
   const [sectors, setSectors] = useState<Row[]>([]); const [events, setEvents] = useState<Row[]>([])
   const [rows, setRows] = useState<Row[]>([]); const [secondary, setSecondary] = useState<Row[]>([])
   const [sourceInfo, setSourceInfo] = useState<Envelope<unknown> | null>(null)
@@ -49,7 +50,8 @@ export default function App() {
     setLoading(true); setError('')
     try {
       const params = new URLSearchParams({ limit: String(range), ...(start ? { start } : {}), ...(end ? { end } : {}) })
-      const [a, h, ix, sector, signals] = await Promise.all([api<Snapshot>('market/overview'), api<Snapshot[]>(`market/history?${params}`), api<{ rows: Row[] }>('market/indices'), api<{ rows: Row[] }>(`sectors/ranking?classification=${classification}`), api<Row[]>('signals')])
+      const [a, h, ix, sector, signals, reference] = await Promise.all([api<Snapshot>('market/overview'), api<Snapshot[]>(`market/history?${params}`), api<{ rows: Row[] }>('market/indices'), api<{ rows: Row[] }>(`sectors/ranking?classification=${classification}`), api<Row[]>('signals'), api<{ rows: Snapshot[] }>('market/history/reference?limit=120')])
+      setReferenceHistory(reference.data?.rows || [])
       setOverview(a); setHistory(h.data || []); setIndices(ix.data?.rows || []); setSectors(sector.data?.rows || []); setEvents(signals.data || [])
       if (page === 'data') { const [t, s] = await Promise.all([api<Row[]>('data/tasks'), api<Row[]>('data/sources')]); setRows(t.data || []); setSecondary(s.data || []); setSourceInfo(s); setCollecting(Boolean(t.busy)) }
       else if (page === 'settings') { const s = await api<Row>('settings'); setSettings(s.data) }
@@ -89,6 +91,7 @@ export default function App() {
   }, [auto])
   useEffect(() => { document.documentElement.dataset.theme = light ? 'light' : 'dark'; localStorage.setItem('theme', light ? 'light' : 'dark') }, [light])
   const snapshot = overview?.data; const m = snapshot?.metrics || {}; const title = navigation.find(n => n[0] === page)?.[1]
+  const reference = snapshot?.history_reference
   const runTask = async (id: string) => { try { await api(`data/tasks/${id}/retry`, 'POST'); notify('任务已提交，请稍后刷新查看结果') } catch (e) { setError(String(e)) } }
   const startPreview = async () => {
     setCollecting(true)
@@ -104,8 +107,21 @@ export default function App() {
     <main><div className="page-heading"><div><div className="eyebrow">A-SHARE MARKET INTELLIGENCE</div><h1>{title}</h1><p>{descriptions[page]}</p></div><div className="heading-actions"><label className="auto-toggle"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} />自动刷新</label><button className="button" onClick={() => void load()} disabled={loading}><RefreshCw size={15} className={loading ? 'spinning' : ''} />{loading ? '刷新中' : '刷新数据'}</button></div></div>
     {error && <div className="banner error" role="alert">{error}<button className="icon-button" aria-label="关闭错误" onClick={() => setError('')}><X size={15} /></button></div>}
     {notice && <div className="banner success" role="status">{notice}</div>}
-    {(!overview?.data || overview.status !== 'ok') && <div className="banner"><CircleHelp size={17} /><span>{!overview?.data ? '免费预览无需 Token。前往数据中心一键采集，即可查看最近交易日的真实行情。' : overview.error || `已显示真实行情；综合指标样本不足（当前 ${snapshot?.history_samples || 0} 个可比样本），评分暂缺。`}</span><button onClick={() => go('data')}>数据中心</button></div>}
+    {(!overview?.data || overview.status !== 'ok') && <div className="banner"><CircleHelp size={17} /><span>{!overview?.data ? '免费预览无需 Token。前往数据中心一键采集，即可查看最近交易日的真实行情。' : overview.error || (reference ? '免费历史参考评分已单独展示。原完整评分仍需全市场历史行情及完整因子，继续保留缺失状态。' : `已显示真实行情；综合指标样本不足（当前 ${snapshot?.history_samples || 0} 个可比样本），评分暂缺。`)}</span><button onClick={() => go('data')}>数据中心</button></div>}
     {overview?.trade_date && <p className="inline-note">行情所属交易日：{overview.trade_date} · 报价时间：{time(overview.data_time)} · 休市时展示最近交易日数据</p>}
+    {['overview', 'funds', 'sentiment', 'history'].includes(page) && reference && <Panel title="免费历史参考评分" subtitle="独立计算口径 · 保留原完整评分 · 按各指标实际披露日期展示">
+      <div className="kpi-grid">
+        <Kpi title="历史参考情绪" value={reference.emotion.value} hint={`${reference.trade_date} · 覆盖 ${fmt(reference.emotion.coverage, 'ratio')}`} />
+        <Kpi title="历史参考资金" value={reference.funds_available?.score.value ?? reference.funds.value} hint={`${reference.funds_available?.trade_date || reference.trade_date} · 覆盖 ${fmt(reference.funds_available?.score.coverage ?? reference.funds.coverage, 'ratio')}`} />
+        <Kpi title="已补录交易日" value={referenceHistory.length} hint={`此前可比样本 ${reference.history_samples} 个 · 每因子至少需60个`} />
+      </div>
+      <p className="inline-note">{reference.definitions}</p>
+      <p className="inline-note">情绪来源：开盘啦收盘复盘；资金来源：东方财富两市主力资金、两融与龙虎榜日榜。未披露的数据保留空值。</p>
+      <Chart height={240} empty={!referenceHistory.some(r => r.emotion.value != null || r.funds.value != null)} option={lineOption(referenceHistory, ['emotion', 'funds'])} />
+    </Panel>}
+    {page === 'data' && <Panel title="免费历史补录" subtitle="补录最近120个交易日的两融、龙虎榜与情绪因子；已完成日期断点续采。参考评分沿用60个历史样本和80%覆盖率门槛。">
+      <button className="button primary" disabled={collecting} onClick={async () => { try { await api('data/history/free', 'POST'); setCollecting(true); notify('免费历史补录已提交，进度见采集日志') } catch (e) { setError(String(e)) } }}>补录最近120个交易日</button>
+    </Panel>}
     {page === 'overview' && <>{kpis}<div className="index-strip">{indices.length ? indices.slice(0, 6).map(r => <div key={String(r.code)}><span>{String(r.name)}</span><strong>{fmt(r.price)}</strong><small className={Number(r.change_pct) >= 0 ? 'up' : 'down'}>{fmt(r.change_pct, '%')}</small></div>) : ['上证指数', '深证成指', '创业板指', '科创50', '沪深300', '中证1000'].map(name => <div key={name}><span>{name}</span><strong>—</strong><small>等待采集</small></div>)}</div>
     <div className="two-col main-charts"><Panel title="市场温度与资金趋势" subtitle="仅展示最终确认指标 · 空值保留断点" action={<div className="segmented">{[20, 60, 250].map(d => <button key={d} className={range === d ? 'selected' : ''} onClick={() => setRange(d)}>{d}日</button>)}</div>}><Chart option={lineOption(history, ['emotion', 'funds'])} empty={chartEmpty} height={300} /></Panel><Panel title="市场情绪" subtitle="历史分位加权 · 0–100"><div className="temperature"><div className="temperature-ring" style={{ '--score': `${(snapshot?.emotion.value || 0) * 2.7}deg` } as React.CSSProperties}><div><span>情绪温度</span><strong>{fmt(snapshot?.emotion.value)}</strong><small>{snapshot?.state || '等待有效样本'}</small></div></div><div className="temperature-scale"><span>冰点</span><span>中性</span><span>过热</span></div><div className="stats-row"><div><span>封板率</span><strong>{fmt(m.seal_rate, 'ratio')}</strong></div><div><span>连板高度</span><strong>{fmt(m.ladder_height)} <small>板</small></strong></div><div><span>昨日溢价</span><strong>{fmt(m.yesterday_premium, '%')}</strong></div></div></div></Panel></div>
     <div className="two-col"><Panel title="行业资金流向" subtitle="东方财富行业分类 · 主力订单估算" action={<button className="text-button" onClick={() => go('sectors')}>全部行业</button>}><Table rows={sectors.slice(0, 6)} columns={['name', 'change_pct', 'main_net']} /></Panel><Panel title="信号动态" subtitle="风险观察与研究信号" action={<button className="text-button" onClick={() => go('signals')}>信号中心</button>}>{events.length ? events.slice(0, 5).map((e, i) => <div className="signal-item" key={i}><span className="signal-icon"><Bell size={17} /></span><div><strong>{String(e.name)}</strong><p>{String(e.condition)} · 触发值 {String(e.value)}</p></div><time>{String(e.trade_date)}</time></div>) : <Empty>暂无触发信号。指标可用且达到规则阈值后自动生成。</Empty>}</Panel></div><Panel title="涨跌停历史" subtitle="逐交易日对比"><Chart empty={!history.length} option={lineOption(history, ['limit_up', 'limit_down'])} /></Panel></>}

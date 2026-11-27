@@ -1,0 +1,16 @@
+# Generated market data
+/data/eastmoney/
+
+# Node.js dependencies and logs
+node_modules/
+*.log
+
+# Local environment settings
+.env
+.env.*
+!.env.example
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini

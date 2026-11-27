@@ -51,29 +51,51 @@ export function parsePage(payload) {
   return { total, rows };
 }
 
-async function request(url, type) {
-  let lastError;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(15000),
-        headers: {
-          'User-Agent': 'Mozilla/5.0',
-          Referer: `https://data.eastmoney.com/bkzj/${TYPES[type].page}.html`,
-          Accept: 'application/json',
-        },
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.json();
-    } catch (error) {
-      lastError = error;
-      if (attempt < 2) await sleep(1000 * (attempt + 1));
-    }
-  }
-  throw new Error(`接口请求失败: ${lastError.cause?.message ?? lastError.message}`, { cause: lastError });
-}
+export const ENDPOINTS = ['https://push2.eastmoney.com', 'https://82.push2.eastmoney.com'];
 
-export async function fetchBoards(type, { limit = 0, delay = 1000, get = request } = {}) {
+// Keep the working node for subsequent pages and board types in this run.
+export function createRequester({
+  fetchImpl = fetch, timeout = 15000, attempts = 3, retryDelay = 1000,
+  onRetry = message => console.error(message),
+} = {}) {
+  let preferred = 0;
+  return async (url, type) => {
+    const failures = [];
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const index = (preferred + attempt) % ENDPOINTS.length;
+      const candidate = new URL(url);
+      candidate.host = new URL(ENDPOINTS[index]).host;
+      try {
+        const response = await fetchImpl(candidate, {
+          signal: AbortSignal.timeout(timeout),
+          headers: {
+            'User-Agent': 'Mozilla/5.0',
+            Referer: `https://data.eastmoney.com/bkzj/${TYPES[type].page}.html`,
+            Accept: 'application/json',
+          },
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload = await response.json();
+        parsePage(payload);
+        preferred = index;
+        return { payload, url: candidate.href };
+      } catch (error) {
+        // Codes describe network failures without printing proxy credentials or query strings.
+        const reason = error.cause?.code ?? error.code ?? error.message;
+        failures.push(`${candidate.hostname}: ${reason}`);
+        if (attempt < attempts - 1) {
+          const next = new URL(ENDPOINTS[(preferred + attempt + 1) % ENDPOINTS.length]).hostname;
+          onRetry(`${candidate.hostname} 请求失败 (${reason})，切换至 ${next}，第 ${attempt + 2}/${attempts} 次尝试……`);
+          await sleep(retryDelay * (attempt + 1));
+        }
+      }
+    }
+    throw new Error(`接口请求失败: ${failures.join('；')}。请检查本机网络、防火墙或代理设置，确认可访问上述数据节点。`);
+  };
+}
+const request = createRequester();
+
+export async function fetchBoards(type, { limit = 0, delay = 1000, get } = {}) {
   if (!TYPES[type]) throw new Error(`未知板块类型: ${type}`);
   const rows = [], pages = [], seen = new Set();
   let expected;
@@ -81,11 +103,12 @@ export async function fetchBoards(type, { limit = 0, delay = 1000, get = request
   for (let pn = 1; pn <= 1000; pn++) {
     if (pn > 1) await sleep(delay);
     const url = buildUrl(type, pn);
-    const payload = await get(url, type);
+    const response = get ? { payload: await get(url, type), url: url.href } : await request(url, type);
+    const { payload } = response;
     const page = parsePage(payload);
     expected ??= page.total;
     if (expected !== page.total) throw new Error('抓取期间板块总数变化，请重新运行');
-    pages.push({ url: url.href, fetchedAt: shanghai(new Date()), response: payload });
+    pages.push({ url: response.url, fetchedAt: shanghai(new Date()), response: payload });
     if (!expected) throw new Error('接口返回 0 条板块数据，请稍后重试');
     if (!page.rows.length) throw new Error(`分页提前结束: ${rows.length}/${expected}`);
     for (const row of page.rows) {

@@ -1,10 +1,26 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="融资融券数据看板：全部、沪市、深市、京市与1日、3日、5日、10日趋势。"><title>融资融券 · 股票数据看板</title><link rel="stylesheet" href="assets/style.css"></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="股票数据看板：资金流向与市场情绪，展示板块主力资金、融资融券、ETF份额及涨跌停、封板率、连板和市场宽度。"><title>资金流向与市场情绪 · 股票数据看板</title><link rel="stylesheet" href="assets/style.css"><link rel="stylesheet" href="assets/dashboard.css"></head>
 <body>
-<header class="topbar"><div class="brand"><span class="brand-icon">▥</span> 股票数据看板 <span class="divider">/</span> <span class="subbrand">融资融券</span></div><a href="https://data.eastmoney.com/rzrq/sh.html" target="_blank" rel="noopener">东方财富数据源</a></header>
+<header class="topbar"><div class="brand"><span class="brand-icon">▥</span> 股票数据看板 <span class="divider">/</span> <span class="subbrand" id="view-name">资金流向</span></div><span class="header-label">A 股市场观察</span></header>
 <main>
-  <div class="heading"><div><div class="eyebrow">市场资金 · MARGIN TRADING</div><h1>融资融券数据全览</h1><p>跟踪杠杆资金变化，观察市场交易情绪</p></div><div class="actions"><button id="refresh">更新当前市场</button><button id="export" class="primary">导出 CSV</button></div></div>
+  <div class="heading"><div><div class="eyebrow">MARKET OBSERVATORY</div><h1>资金流向与市场情绪</h1><p>资金流向观察市场参与，市场情绪观察交易结构。每项指标保留独立的数据日期和口径。</p></div><button id="reload-snapshots">重新加载快照</button></div>
+  <nav class="view-tabs" aria-label="看板板块"><button data-view="funding" class="active" aria-pressed="true">资金流向<span>主力资金 · 两融 · ETF</span></button><button data-view="sentiment" aria-pressed="false">市场情绪<span>涨跌停 · 连板 · 市场宽度</span></button></nav>
+  <p id="dashboard-status" class="status" role="status" aria-live="polite">正在加载看板快照……</p>
+  <div id="funding-view">
+    <nav class="section-links" aria-label="资金指标"><a href="#board-section">主力净流入</a><a href="#margin-section">融资余额 / 融资买入占比</a><a href="#etf-section">ETF 净流入</a></nav>
+    <div id="funding-cards" class="stats"></div>
+    <section class="panel" id="board-section">
+      <div class="table-heading"><div><h2>板块主力净流入</h2><p id="board-date"></p></div><a id="board-download" class="download-link" download>下载当前板块 CSV</a></div>
+      <div class="filter-row"><div class="pill-group" aria-label="板块类型"><button data-board="industry" class="active">行业</button><button data-board="concept">概念</button><button data-board="region">地域</button></div><div class="pill-group" aria-label="资金统计周期"><button data-board-period="today" class="active">今日</button><button data-board-period="5d">5日</button><button data-board-period="10d">10日</button></div><input id="board-search" type="search" placeholder="搜索板块名称 / 代码" aria-label="搜索板块"></div>
+      <div id="board-chart" class="mini-chart" role="img" aria-label="板块主力净流入排名"></div>
+      <div class="table-scroll"><table><thead><tr><th>板块</th><th>代码</th><th>周期涨跌幅</th><th><button id="board-sort" class="sort-button">主力净流入 · 降序</button></th><th>主力净流入占比</th><th>超大单净流入</th><th>大单净流入</th><th>中单净流入</th><th>小单净流入</th><th>主力净流入最大股</th></tr></thead><tbody id="board-body"></tbody></table></div>
+      <div class="pagination"><span id="board-page-info"></span><div><button id="board-prev">上一页</button><button id="board-next">下一页</button></div></div>
+      <p class="chart-note">今日 / 5日 / 10日为各自周期累计值。行业、概念和地域之间可能重叠，不把各榜金额相加作为全市场净流入。</p>
+    </section>
+    <section id="margin-section" aria-label="融资融券模块">
+    <div class="module-heading"><div><h2>融资余额 / 融资买入占比</h2><p>保留四市场、1 / 3 / 5 / 10日趋势和完整交易明细</p></div><div class="actions"><button id="refresh">更新当前市场</button><button id="export" class="primary">导出两融 CSV</button></div></div>
+    <div class="data-notice" id="financing-ratio-notice">融资买入占比：待补数据。需同日、同市场成交金额；下方“融资余额占流通市值比”是另一项指标。</div>
   <div id="status" class="status" role="status" aria-live="polite">正在加载已抓取数据……</div>
   <section class="stats" id="stats" aria-label="最新交易日概况"></section>
   <section class="panel" aria-label="融资融券趋势图">
@@ -16,7 +32,27 @@
     <p class="chart-note">红涨绿跌；点击图例切换资金指标，收盘线与涨跌幅可独立开关。横轴为交易日，拖动下方滑块可缩放。</p>
   </section>
   <section class="panel detail"><div class="table-heading"><div><h2>交易数据明细</h2><p id="table-subtitle"></p></div><span class="tag" id="period-tag">3日累计</span></div><div class="table-scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table></div><div class="pagination"><span id="page-info"></span><div><button id="prev">上一页</button><button id="next">下一页</button></div></div></section>
-  <footer>来源：东方财富公开数据 · 金额以元保存，界面按万/亿显示；融券数量单位为股。<br>1日为日度指标，3/5/10日为接口提供的交易日累计指标。两融数据按披露更新，最新数据日期可能早于今天。</footer>
+    </section>
+    <section class="panel" id="etf-section"><div class="table-heading"><div><h2>ETF 净流入观察</h2><p id="etf-date"></p></div><a href="data/downloads/etf-latest.csv" class="download-link" download>下载 ETF 指标 CSV</a></div>
+      <div class="data-notice inside-notice">金额净流入：待补同日基金净值。当前展示上交所 ETF 份额净变化，单位为万份，未经份额折算调整，不直接视为资金净流入金额。</div>
+      <div class="filter-row"><div class="pill-group" aria-label="ETF份额变化周期"><button data-etf-period="1" class="active">1日</button><button data-etf-period="5">5日</button><button data-etf-period="10">10日</button></div><input id="etf-search" type="search" placeholder="搜索基金代码 / 名称" aria-label="搜索ETF"><button id="etf-sort">份额净变化 · 降序</button><a href="data/downloads/etf-history.csv" download>11个交易日份额历史</a></div>
+      <div id="etf-stats" class="inline-stats"></div>
+      <div class="table-scroll"><table><thead><tr><th>基金</th><th>代码</th><th>总份额（万份）</th><th>份额净变化（万份）</th><th>基期日期</th><th>记录状态</th></tr></thead><tbody id="etf-body"></tbody></table></div>
+      <div class="pagination"><span id="etf-page-info"></span><div><button id="etf-prev">上一页</button><button id="etf-next">下一页</button></div></div>
+    </section>
+  </div>
+  <div id="sentiment-view" hidden>
+    <div class="module-heading"><div><h2>市场情绪概览</h2><p id="sentiment-date"></p></div><a href="data/downloads/sentiment-summary.csv" class="download-link" download>下载情绪指标 CSV</a></div>
+    <div id="sentiment-cards" class="stats"></div>
+    <div class="charts-grid"><section class="panel"><div class="table-heading"><h2>触板后的封板与炸板</h2></div><div id="seal-chart" class="emotion-chart" role="img" aria-label="封板率与炸板率"></div></section><section class="panel"><div class="table-heading"><h2>上涨 / 下跌 / 平盘家数</h2></div><div id="breadth-chart" class="emotion-chart" role="img" aria-label="涨跌家数分布"></div></section></div>
+    <section class="panel"><div class="table-heading"><div><h2>连续涨停梯队</h2><p>连续涨停交易日数；“几天几板”不等于连续涨停高度</p></div><a href="data/downloads/sentiment-ladder.csv" download>下载梯队 CSV</a></div><div id="ladder" class="ladder"></div></section>
+    <section class="panel"><div class="table-heading"><div><h2>情绪指标股票明细</h2><p id="emotion-detail-count"></p></div><a id="emotion-download" class="download-link" download>下载当前名单 CSV</a></div>
+      <div class="filter-row"><div class="pill-group" aria-label="情绪明细类型"><button data-emotion="limitUp" class="active">涨停</button><button data-emotion="limitDown">跌停</button><button data-emotion="broken">炸板</button><button data-emotion="high">一年新高</button><button data-emotion="low">一年新低</button></div><input id="emotion-search" type="search" placeholder="搜索股票名称 / 代码" aria-label="搜索情绪名单"></div>
+      <div class="table-scroll"><table><thead id="emotion-head"></thead><tbody id="emotion-body"></tbody></table></div><div class="pagination"><span id="emotion-page-info"></span><div><button id="emotion-prev">上一页</button><button id="emotion-next">下一页</button></div></div>
+    </section>
+    <details class="panel methodology"><summary>统计范围与计算口径</summary><div id="sentiment-method"></div><a href="data/downloads/sentiment-breadth.csv" download>下载完整涨跌行情 CSV</a></details>
+  </div>
+  <footer>来源：东方财富、上交所、同花顺公开数据。金额、份额与家数分别显示，各模块数据日期可能不同。<br>页面打开时加载已抓取快照。“重新加载快照”读取已同步文件；两融模块可单独请求更新。源站未披露或未取得的数据保留为空。</footer>
 </main>
-<script src="assets/echarts.min.js"></script><script type="module" src="assets/app.mjs"></script>
+<script src="assets/echarts.min.js"></script><script type="module" src="assets/dashboard.mjs"></script><script type="module" src="assets/app.mjs"></script>
 </body></html>

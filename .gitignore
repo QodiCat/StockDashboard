@@ -1,6 +1,7 @@
 # Generated market data
 /data/eastmoney/
 /data/sse-etf/
+/data/sentiment/
 /frontend/.sites-checkout*/
 /artifacts/
 

@@ -18,4 +18,4 @@ const server = createServer(async (req, res) => {
     res.end(req.method === 'HEAD' ? undefined : body);
   } catch { res.writeHead(404); res.end('Not found'); }
 });
-server.listen(port, '127.0.0.1', () => console.log(`融资融券看板：http://127.0.0.1:${port}`));
+server.listen(port, '127.0.0.1', () => console.log(`股票数据看板：http://127.0.0.1:${port}`));

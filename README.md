@@ -1,5 +1,56 @@
 # 股票数据看板
 
+## 两大前端板块
+
+托管看板：https://stock-dashboard-margin-qodi.qodicat.chatgpt.site（保持私人访问）。
+
+- **资金流向**：行业、概念、地域主力资金的今日/5日/10日榜单，支持搜索、排序、分页、排名图和CSV下载；保留四市场两融的1/3/5/10日图表与明细；ETF模块展示938只基金的1/5/10日份额净变化、基期缺失状态及历史CSV。
+- **市场情绪**：涨跌停家数、封板率、炸板率、连续涨停高度、涨跌家数比和一年新高/新低家数；展示封板与炸板分布、上涨/下跌/平盘分布、连板梯队、可搜索分页股票名单和CSV下载。
+- 融资买入占比因缺少同日同市场成交额，ETF金额净流入因缺少匹配的基金净值，均明确显示“待补数据”。未用融资余额占市值比替代买入占比，也未把ETF份额变化当成金额流入。
+- 每个模块显示各自披露/更新日期：板块和情绪目前为2026-11-27，两融及ETF为2026-11-26。板块日期取上游 `f124`，不把抓取日期当作交易日期；顶部主力资金卡是行业榜首，不是全市场合计。
+
+抓取数据后执行一次同步，将本地完整数据接入前端：
+
+```powershell
+node scripts/sync-dashboard-data.mjs
+node scripts/serve-dashboard.mjs
+```
+
+同步程序自动选择最新完整数据批次，生成 `frontend/dist/data/dashboard.json` 及网页下载文件。页面“重新加载快照”重新读取该文件，不代表重新抓取全部源站；两融保留“更新当前市场”实时请求。公开托管内容更新需要将最新前端同步至 `frontend/.sites-checkout/` 并使用同一Site项目重新发布。
+
+本次通过数据模型、周期字段、上游日期、未知值、完整性、下载链接和HTTP服务检查；浏览器访问通道不可用，原生Edge状态捕获也未成功，尚未完成实际视觉及交互核验。
+
+```powershell
+node --test tests/dashboard.test.mjs tests/fetch-margin.test.mjs tests/fetch-sentiment.test.mjs
+```
+
+## 当天市场情绪指标
+
+```powershell
+node scripts/fetch-sentiment.mjs
+```
+
+默认使用北京时间当天日期；`--date YYYY-MM-DD` 指定核验日期，`--out data/sentiment` 指定本地目录。涨跌行情和一年新高新低榜只提供源站当前快照，脚本要求所有来源日期与请求日期一致，不会把前一交易日冒充当天。
+
+结果保存至 `data/sentiment/<日期>_<UTC抓取时间>/`：`summary.csv/json` 为指标汇总，`raw.json` 为实际接口响应和新高新低原始网页；`limit_up_pool.csv`、`lower_limit_pool.csv`、`open_limit_pool.csv` 分别为涨停、跌停、炸板名单，`ladder.csv` 为连续涨停梯队，`breadth.csv` 为完整涨跌行情，`year_high.csv`、`year_low.csv` 为一年新高新低明细。数据目录已加入 `.gitignore`。
+
+| 指标 | 数据及口径 |
+| --- | --- |
+| 涨停家数 / 跌停家数 | [同花顺涨停复盘](https://data.10jqka.com.cn/datacenterph/limitup/limtupInfo.html)默认 `HS,GEM2STAR` 股池，包含沪深主板、创业板、科创板；不含北交所，ST及新股采用供应商默认筛选。完整分页名单与源站汇总交叉核对。 |
+| 封板率 | 涨停家数 ÷（涨停家数＋炸板家数）×100%。使用同源、同筛选股池；与源站当日汇总封板率核对。 |
+| 炸板率 | 炸板家数 ÷（涨停家数＋炸板家数）×100%。炸板指当日触板但最终未封住；涨停与炸板名单不得重叠，回封后收盘涨停不算炸板股。不是把所有开板次数相加。 |
+| 连板高度 | 同花顺连续涨停梯队的最大 `height`，并与每股 `continue_num` 核对；首板=1。`9天7板`不代表连续7板，不能代替连板高度。 |
+| 涨跌家数比 | [东财条件选股](https://data.eastmoney.com/xuangu/)沪深京A股行情，含ST；剔除无成交、价格或涨跌幅缺失者。上涨家数÷下跌家数，平盘单独记录，分母为0时数值留空并注明原因。 |
+| 新高 / 新低家数 | 同花顺[一年新高榜](https://data.10jqka.com.cn/rank/cxg/board/2/)及[一年新低榜](https://data.10jqka.com.cn/rank/cxd/board/2/)，请求参数 `board=2`，含ST；沿用原站样本和极值判定，不另行宣称为严格52周或252个交易日的复算。 |
+
+这些指标的样本范围不同，范围在汇总文件逐项标注。比率不跨来源混用分子、分母；源站当前页没有完整披露的一年极值复权、等值判定细节也不自行补造。
+
+2026-11-27 实测收盘结果：涨停413家、跌停0家、炸板41家，封板率90.97%、炸板率9.03%，最高连续6板（克来机电603960）。涨跌原始行情5581条，剔除5条无有效交易记录，上涨5382家、下跌181家、平盘13家，涨跌家数比29.7348；原站一年新高榜10家、一年新低榜5家。抓取时刻和原始响应随结果归档。
+
+```powershell
+node --test tests/fetch-sentiment.test.mjs
+```
+
 ## 上交所 ETF 份额与流向指标（本地下载）
 
 来源为[上交所 ETF 规模页面](https://www.sse.com.cn/market/funddata/volumn/etfvolumn/)，接口及字段依据其[页面脚本](https://www.sse.com.cn/xhtml/home/2021public/querySearch/search_fundData_2021.js)。该页提供清算后的 ETF 总份额（万份），不提供基金净值或金额净流入。

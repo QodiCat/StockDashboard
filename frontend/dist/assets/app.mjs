@@ -1,8 +1,7 @@
 import { MARKETS, buildMarginUrl, parseMarginPage, metrics, number, format, toMarginCsv } from './margin-model.mjs';
 const $ = selector => document.querySelector(selector);
 const state = { market: 'sh', period: 3, range: 60, selected: null, close: true, returns: true, page: 0, data: null };
-const chart = echarts.init($('#chart'));
-const colors = ['#3d7db8', '#24a7a2', '#dc994b', '#537cb9', '#a183bd', '#5d9f68', '#b348ec'];
+let chart;
 const date = row => row.DIM_DATE.slice(0, 10);
 const visibleRows = () => state.data.markets[state.market].rows.slice(0, state.range);
 const signClass = value => number(value) === null ? '' : value > 0 ? 'up' : value < 0 ? 'down' : '';
@@ -28,6 +27,8 @@ function render() {
   renderChart(rows); renderLegend(); renderTable(rows);
 }
 function renderChart(rows) {
+  if ($('#funding-view')?.hidden) return;
+  chart ??= echarts.init($('#chart'));
   const data = [...rows].reverse();
   const definitions = metrics(state.period, state.market);
   const selected = definitions.find(m => m.key === state.selected);
@@ -139,11 +140,14 @@ $('#refresh').onclick = async () => {
   } catch (error) { $('#status').textContent = `更新失败：${error.message}。继续显示已抓取数据。`; }
   finally { $('#refresh').disabled = false; }
 };
-window.addEventListener('resize', () => { if (state.data) renderChart(visibleRows()); chart.resize(); });
-try {
+window.addEventListener('resize', () => { if (state.data) renderChart(visibleRows()); chart?.resize(); });
+window.addEventListener('dashboard:viewchange', () => { if (state.data && !$('#funding-view').hidden) { renderChart(visibleRows()); chart?.resize(); } });
+async function loadMarginSnapshot() { try {
   const response = await fetch('data/latest.json'); if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
   for (const market of Object.keys(MARKETS)) { if (!data.markets?.[market]?.rows?.length) throw new Error('缺少市场数据'); }
   state.data = data; render();
   $('#status').textContent = `已加载四个市场真实数据 · 抓取于 ${new Date(data.fetchedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}（北京时间） · 最新交易日 ${date(visibleRows()[0])}`;
-} catch (error) { $('#status').textContent = `数据加载失败：${error.message}。请先运行 node scripts/fetch-margin.mjs，再通过 HTTP 服务打开页面。`; }
+} catch (error) { $('#status').textContent = `数据加载失败：${error.message}。请先运行 node scripts/fetch-margin.mjs，再通过 HTTP 服务打开页面。`; } }
+window.addEventListener('dashboard:reload', loadMarginSnapshot);
+await loadMarginSnapshot();

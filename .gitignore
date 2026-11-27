@@ -1,5 +1,8 @@
 # Generated market data
 /data/eastmoney/
+/data/sse-etf/
+/frontend/.sites-checkout*/
+/artifacts/
 
 # Node.js dependencies and logs
 node_modules/

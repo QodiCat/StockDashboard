@@ -90,3 +90,53 @@ test('all nodes failing reports attempted hosts and stops after three attempts',
   });
   assert.equal(calls, 3);
 });
+
+test('rolling periods request their own fields, paginate, and export the matching values', async () => {
+  const cases = [
+    { period: '5d', stat: '5', fid: 'f164', change: 'f109', stock: 'f257', label: '5日',
+      flow: ['f164', 'f165', 'f166', 'f167', 'f168', 'f169', 'f170', 'f171', 'f172', 'f173'] },
+    { period: '10d', stat: '10', fid: 'f174', change: 'f160', stock: 'f260', label: '10日',
+      flow: ['f174', 'f175', 'f176', 'f177', 'f178', 'f179', 'f180', 'f181', 'f182', 'f183'] },
+  ];
+  for (const { period, stat, fid, change, stock, label, flow } of cases) {
+    for (const type of ['industry', 'concept', 'region']) {
+      let calls = 0;
+      const result = await fetchBoards(type, { period, delay: 0, get: async (url, requestedType, requestedPeriod) => {
+        assert.equal(requestedType, type);
+        assert.equal(requestedPeriod, period);
+        assert.equal(url.searchParams.get('stat'), stat);
+        assert.equal(url.searchParams.get('fid'), fid);
+        assert.equal(url.searchParams.get('pn'), String(++calls));
+        assert.deepEqual(url.searchParams.get('fields').split(','),
+          ['f12', 'f14', change, ...flow, stock, 'f124', 'f1', 'f13']);
+        return { rc: 0, data: { total: 2, diff: [{
+          ...row(`BK${calls}`), f62: 999999, [change]: 12.34, [stock]: '周期最大股',
+          ...Object.fromEntries(flow.map((key, i) => [key, i === 0 ? -987654 : i])),
+        }] } };
+      } });
+      assert.equal(calls, 2);
+      assert.equal(result.period, period);
+      assert.equal(result.rows.length, 2);
+      assert.ok(result.pages.every(p => new URL(p.url).searchParams.get('stat') === stat));
+      const csv = toCsv(result);
+      assert.ok(csv.includes(`"统计周期"`));
+      assert.ok(csv.includes(`"${label}涨跌幅(%)"`));
+      assert.ok(csv.includes(`"${label}"`));
+      assert.ok(csv.includes('"-987654","1","2","3","4","5","6","7","8","9","周期最大股"'));
+      assert.ok(!csv.includes('999999'));
+      assert.ok(!csv.includes('今日涨跌幅'));
+    }
+  }
+});
+
+test('rolling periods reject today-only data, including during node validation', async () => {
+  const payload = { rc: 0, data: { total: 1, diff: [row('BK1')] } };
+  for (const period of ['5d', '10d']) {
+    assert.throws(() => parsePage(payload, period), /缺少/);
+    await assert.rejects(fetchBoards('industry', { period, get: async () => payload }), /缺少/);
+    const request = createRequester({ attempts: 1, fetchImpl: async () => ({ ok: true, json: async () => payload }) });
+    await assert.rejects(request(buildUrl('industry', 1, period), 'industry', period), /缺少/);
+  }
+  assert.throws(() => buildUrl('industry', 1, 'bad-period'), /未知统计周期/);
+  await assert.rejects(fetchBoards('industry', { period: 'bad-period' }), /未知统计周期/);
+});

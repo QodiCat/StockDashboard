@@ -1,6 +1,71 @@
-# 东方财富板块资金流向抓取
+# 股票数据看板
 
-抓取行业、概念、地域板块的**当日资金流向快照**，按主力净流入降序排列，自动翻页。
+## 上交所 ETF 份额与流向指标（本地下载）
+
+来源为[上交所 ETF 规模页面](https://www.sse.com.cn/market/funddata/volumn/etfvolumn/)，接口及字段依据其[页面脚本](https://www.sse.com.cn/xhtml/home/2021public/querySearch/search_fundData_2021.js)。该页提供清算后的 ETF 总份额（万份），不提供基金净值或金额净流入。
+
+```powershell
+node scripts/fetch-sse-etf.mjs
+node scripts/fetch-sse-etf.mjs --date 2026-11-26
+```
+
+默认下载最新披露日起的11个有效交易日，保存到 `data/sse-etf/<UTC运行时间>/`，包含：
+
+- `latest.csv`：最新 ETF 总份额、基金简称和扩位简称，以及 1/5/10 日基期日期、份额净变化和说明。
+- `history.csv`：11个交易日的官方份额记录，单位保留万份。
+- `indicators.json`：机器可读指标、来源、单位和计算口径。
+- `raw.json`：保留实际查询地址、官方原始响应及扩位简称响应，包括无数据日期的查询记录。
+- `metadata.json`：抓取时间、披露日期、每日条数和基期缺失计数。
+
+份额净变化按“期末总份额－基期总份额”计算，使用有效交易日快照定位1/5/10日基期。未做份额折算等公司行动调整，不能直接认定为净申购，更不能作为金额净流入；金额估算需要另行匹配日期一致的基金净值。本脚本不生成未经验证的金额数据。新上市或基期缺失的基金留空，不能按基期0份计算。只覆盖此上交所页面，不包含深交所 ETF，交易型货币基金为原站另一页面。
+
+若上交所查询节点直连超时，可在已配置代理的终端使用 Node 的环境代理支持（本机 Node 24.8.0 已验证），例如：
+
+```powershell
+$env:NODE_USE_ENV_PROXY = '1'
+$env:HTTPS_PROXY = 'http://127.0.0.1:10808' # 改为实际可用的本地HTTP代理
+node scripts/fetch-sse-etf.mjs
+```
+
+2026-11-27 已下载验证：最新披露日2026-11-26，共938只ETF；11个交易日覆盖2026-11-12至2026-11-26。数据目录已加入 `.gitignore`。
+
+```powershell
+node --test tests/fetch-sse-etf.test.mjs
+```
+
+## 融资融券前端
+
+根据[东方财富融资融券页面](https://data.eastmoney.com/rzrq/sh.html)实现，数据接口和字段依据其[页面脚本](https://data.eastmoney.com/newstatic/js/rzrq/default.js)。支持全部、沪市、深市、京市，以及 1日、3日、5日、10日区间。界面采用市场标签、区间按钮、红涨绿跌柱图、紫色收盘线和可切换的融资融券指标，并提供日期缩放、分页明细和 CSV 导出。不同单位使用独立坐标轴。
+
+在项目根目录执行：
+
+```powershell
+node scripts/fetch-margin.mjs
+node scripts/serve-dashboard.mjs
+```
+
+浏览器打开 `http://127.0.0.1:5173`。前端源文件在 `frontend/dist/`，无需安装依赖。
+
+托管看板：https://stock-dashboard-margin-qodi.qodicat.chatgpt.site（私人站点）。Sites 发布副本位于已忽略的 `frontend/.sites-checkout/`；更新发布前需将 `frontend/dist/` 的最新内容同步到该副本，并保留同一项目 ID。
+
+- 抓取默认包含四个市场最近 240 个交易日的全部原始字段；`--days 0` 可抓取接口可用的全部历史，`--days 60` 可限定交易日数。
+- 原始响应、分页地址、抓取时间和每个市场的 1/3/5/10 日 CSV 保存到 `data/eastmoney/rzrq/<UTC运行时间>/`，默认共 4 个 JSON、16 个 CSV。
+- 只有四个市场均成功时才更新 `frontend/dist/data/latest.json`，避免部分失败覆盖完整快照。此快照随前端保存，页面打开即能展示真实数据。
+- 默认显示沪市 3日区间、最近60个交易日，可切换60/120/240天。“导出 CSV”导出所选市场、区间和显示范围的所有记录，金额单位保留元，融券数量保留股。
+- “更新当前市场”通过原站支持的 JSONP 读取最新240条数据。网络失败时保留当前数据；浏览器更新仅保留在当前会话，重新抓取脚本可持久更新本地快照，托管版本需重新发布快照。
+- 1日包含融资余额、融资融券余额、融资净买入等日度值；3/5/10日直接使用接口的 `RZMRE{n}D`、`RZCHE{n}D`、`RZJME{n}D`、`RQMCL{n}D`、`RQCHL{n}D`、`RQJMG{n}D`、`ZDF{n}D`，不把余额相加。收盘指数为 `NEW`，分别对应沪深300、上证指数、深证成指、北证50。
+- 两融数据按披露日期更新，不能保证交易日当天已披露；页面显示实际最新日期和抓取时间。2026-11-27 实测四个市场各取得240条，最新披露日2026-11-26。浏览器预览通道当前不可用，尚未完成实际浏览器视觉及交互核验。
+- 图表库为原页面使用的 ECharts 4.8.0，保存于 `frontend/dist/assets/echarts.min.js`，随附官方 LICENSE 和 NOTICE。
+
+验证命令：
+
+```powershell
+node --test tests/fetch-eastmoney.test.mjs tests/fetch-margin.test.mjs
+```
+
+## 板块资金流向抓取
+
+抓取行业、概念、地域板块的**今日、5日、10日资金流向**，按各周期主力净流入降序排列，自动翻页。默认一次抓取全部 9 组数据。
 
 ## 运行
 
@@ -10,22 +75,32 @@
 node scripts/fetch-eastmoney.mjs
 ```
 
-仅抓取概念板块，或先取每类前 10 条：
+仅抓取概念板块的全部周期，或先取每类每个周期前 10 条：
 
 ```powershell
 node scripts/fetch-eastmoney.mjs --type concept
 node scripts/fetch-eastmoney.mjs --limit 10
 ```
 
+也可只抓取某个周期：
+
+```powershell
+node scripts/fetch-eastmoney.mjs --period today
+node scripts/fetch-eastmoney.mjs --period 5d
+node scripts/fetch-eastmoney.mjs --type concept --period 10d
+```
+
 `--type` 支持 `all`（默认）、`industry`、`concept`、`region`。
+`--period` 支持 `all`（默认，全部三个周期）、`today`、`5d`、`10d`。
 `--limit 0` 表示全部（默认）；`--out 目录` 指定输出目录。
 
 ## 输出
 
-成功后写入 `data/eastmoney/<本次运行UTC时间>/`，每类生成一个 CSV 和一个 JSON。
-CSV 使用 UTF-8 BOM，Excel 可直接打开；JSON 保留接口响应、分页地址和抓取时间。
+成功后写入 `data/eastmoney/<本次运行UTC时间>/`，每类每个周期生成一个 CSV 和一个 JSON，默认共 18 个文件。
+今日文件沿用 `industry.csv/json`、`concept.csv/json`、`region.csv/json`；5日文件为 `industry-5d.csv/json` 等，10日文件为 `industry-10d.csv/json` 等。
+CSV 使用 UTF-8 BOM，Excel 可直接打开，包含“统计周期”列；JSON 的 `period` 标记周期，并保留接口响应、实际分页地址和抓取时间。
 
-字段包括板块代码、名称、今日涨跌幅、主力/超大单/大单/中单/小单净流入及占比、主力净流入最大股、数据更新时间和抓取时间。
+字段包括板块代码、名称、所选周期涨跌幅、主力/超大单/大单/中单/小单净流入及占比、所选周期主力净流入最大股、数据更新时间和抓取时间。
 金额单位为元；占比保留百分数数值（例如 5.2 表示 5.2%）；缺失值在 CSV 中留空，JSON 保留原值。
 记录时间使用北京时间，文件夹名称使用 UTC；抓取时间不等同于数据所属交易日，休市期间可能返回最近交易日的数据。
 
@@ -33,11 +108,12 @@ CSV 使用 UTF-8 BOM，Excel 可直接打开；JSON 保留接口响应、分页�
 
 - [行业板块](https://data.eastmoney.com/bkzj/hy.html)、[概念板块](https://data.eastmoney.com/bkzj/gn.html)、[地域板块](https://data.eastmoney.com/bkzj/dy.html)。
 - 接口及参数依据[页面脚本](https://data.eastmoney.com/newstatic/js/bkzj/list.js)：行业 `m:90 s:4`，概念 `m:90 t:3`，地域 `m:90 t:1`。
+- 今日使用 `stat=1`、`f62` 排序；5日使用 `stat=5`、`f164` 排序；10日使用 `stat=10`、`f174` 排序。涨跌幅、各类资金流和最大股也使用对应周期字段，JSON 保留这些原始字段名。
 - 请求间隔 1 秒，每页最多尝试 3 次。默认节点 `push2.eastmoney.com` 超时或响应异常时，自动切换至东方财富备用节点 `82.push2.eastmoney.com`；后续分页及其他类别优先复用成功节点。重试时输出节点及失败原因，JSON 记录实际响应节点的分页地址。
-- 所有节点均失败时会提示检查网络、防火墙或代理设置。单类失败会报告错误并继续其他类别，程序以非零状态退出；失败类别不生成数据文件。
-- 这是动态网页使用的接口，地址、字段或访问策略可能调整。2026-11-27 已完成真实数据端到端验证：默认节点连接超时后自动切换备用节点，完整抓取行业 128 条、概念 562 条、地域 31 条，并生成 CSV 和 JSON。数量会随上游调整而变化。
+- 所有节点均失败时会提示检查网络、防火墙或代理设置。某一类别的某个周期失败时会报告错误并继续其他组合，程序以非零状态退出；失败组合不生成数据文件。
+- 这是动态网页使用的接口，地址、字段或访问策略可能调整。2026-11-27 已完成三个周期的真实数据端到端验证：默认节点连接超时后自动切换备用节点，每个周期均完整抓取行业 128 条、概念 562 条、地域 31 条，共生成 18 个 CSV/JSON 文件，并核对周期字段和板块集合。数量会随上游调整而变化。
 - 分页并非同一时刻的原子快照。交易时段排序可能变化；脚本检测到重复或总数变化时会报错，建议收盘后运行。
-- 当前脚本抓取当日快照，不提供指定历史日期查询。
+- 5日、10日与网页同名选项一致，是最近交易日窗口的累计指标，每个板块每个周期一条记录；不提供逐日明细或指定历史日期查询。
 
 离线验证（使用模拟响应，不访问网站）：
 

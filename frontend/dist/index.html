@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="融资融券数据看板：全部、沪市、深市、京市与1日、3日、5日、10日趋势。"><title>融资融券 · 股票数据看板</title><link rel="stylesheet" href="assets/style.css"></head>
+<body>
+<header class="topbar"><div class="brand"><span class="brand-icon">▥</span> 股票数据看板 <span class="divider">/</span> <span class="subbrand">融资融券</span></div><a href="https://data.eastmoney.com/rzrq/sh.html" target="_blank" rel="noopener">东方财富数据源</a></header>
+<main>
+  <div class="heading"><div><div class="eyebrow">市场资金 · MARGIN TRADING</div><h1>融资融券数据全览</h1><p>跟踪杠杆资金变化，观察市场交易情绪</p></div><div class="actions"><button id="refresh">更新当前市场</button><button id="export" class="primary">导出 CSV</button></div></div>
+  <div id="status" class="status" role="status" aria-live="polite">正在加载已抓取数据……</div>
+  <section class="stats" id="stats" aria-label="最新交易日概况"></section>
+  <section class="panel" aria-label="融资融券趋势图">
+    <nav class="markets" aria-label="市场"><button data-market="all">全部</button><button data-market="sh" class="active">沪市</button><button data-market="sz">深市</button><button data-market="bj">京市</button></nav>
+    <div class="chart-controls"><div class="periods"><span>区间排行：</span><button data-period="1">1日</button><button data-period="3" class="active">3日</button><button data-period="5">5日</button><button data-period="10">10日</button></div><label class="range-label">显示范围 <select id="range"><option value="60">最近60个交易日</option><option value="120">最近120个交易日</option><option value="240">最近240个交易日</option></select></label></div>
+    <div class="chart-heading"><h2 id="chart-title">沪市 · 3日区间趋势</h2><span id="chart-range"></span></div>
+    <div id="chart" role="img" aria-label="融资融券与指数双轴趋势图"></div>
+    <div id="legend" class="legend" aria-label="图表指标"></div>
+    <p class="chart-note">红涨绿跌；点击图例切换资金指标，收盘线与涨跌幅可独立开关。横轴为交易日，拖动下方滑块可缩放。</p>
+  </section>
+  <section class="panel detail"><div class="table-heading"><div><h2>交易数据明细</h2><p id="table-subtitle"></p></div><span class="tag" id="period-tag">3日累计</span></div><div class="table-scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table></div><div class="pagination"><span id="page-info"></span><div><button id="prev">上一页</button><button id="next">下一页</button></div></div></section>
+  <footer>来源：东方财富公开数据 · 金额以元保存，界面按万/亿显示；融券数量单位为股。<br>1日为日度指标，3/5/10日为接口提供的交易日累计指标。两融数据按披露更新，最新数据日期可能早于今天。</footer>
+</main>
+<script src="assets/echarts.min.js"></script><script type="module" src="assets/app.mjs"></script>
+</body></html>

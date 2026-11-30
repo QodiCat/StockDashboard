@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { simpleSummary, inCollectionWindow } from '../frontend/dist/assets/simple-model.mjs';
+import { simpleSummary, inCollectionWindow, collectionIntervalMs } from '../frontend/dist/assets/simple-model.mjs';
 
 test('simple rankings use computed cash flows and require every one of five days to be positive', async () => {
   const data = JSON.parse(await readFile('frontend/dist/data/dashboard.json', 'utf8'));
@@ -25,7 +25,19 @@ test('simple page handles unavailable ETF estimates and empty sentiment lists', 
   assert.deepEqual(model.leaders, []); assert.deepEqual(model.continuous, []);
   assert.deepEqual(model.ladder, []); assert.deepEqual(model.highs, []);
 });
-test('automatic collection uses Shanghai weekday windows and pauses for lunch and weekends', () => {
-  for (const time of ['2026-11-30T01:30:00Z', '2026-11-30T03:29:00Z', '2026-11-30T05:00:00Z', '2026-11-30T06:59:00Z']) assert.equal(inCollectionWindow(new Date(time)), true, time);
-  for (const time of ['2026-11-30T01:29:00Z', '2026-11-30T03:30:00Z', '2026-11-30T07:00:00Z', '2026-11-28T02:00:00Z']) assert.equal(inCollectionWindow(new Date(time)), false, time);
+test('automatic collection follows the four Shanghai weekday intervals at every boundary', () => {
+  const cases = [
+    ['09:29:59', null], ['09:30:00', 30_000], ['09:59:59', 30_000],
+    ['10:00:00', 60_000], ['10:59:59', 60_000], ['11:00:00', null],
+    ['11:29:59', null], ['12:59:59', null], ['13:00:00', 60_000],
+    ['14:14:59', 60_000], ['14:15:00', 30_000], ['14:59:59', 30_000], ['15:00:00', null],
+  ];
+  for (const [time, expected] of cases) {
+    const now = new Date(`2026-11-30T${time}+08:00`);
+    assert.equal(collectionIntervalMs(now), expected, time);
+    assert.equal(inCollectionWindow(now), expected !== null, time);
+  }
+  for (const day of ['2026-11-28', '2026-11-29']) for (const [time] of cases) {
+    assert.equal(collectionIntervalMs(new Date(`${day}T${time}+08:00`)), null, `${day} ${time}`);
+  }
 });

@@ -1,4 +1,4 @@
-import { simpleSummary, inCollectionWindow } from './simple-model.mjs';
+import { simpleSummary, collectionIntervalMs } from './simple-model.mjs';
 import { attachDashboardUpdate } from './dashboard-update.mjs';
 import { format } from './margin-model.mjs';
 
@@ -80,16 +80,18 @@ async function load() {
 await load();
 const updater = attachDashboardUpdate({ onComplete: load });
 const auto = $('#auto-update');
-let next = Date.now() + 5 * 60 * 1000;
+let next = 0, activeInterval = null;
 try { auto.checked = localStorage.getItem('simple-dashboard-auto') === 'true'; } catch {}
-auto.onchange = () => { next = Date.now() + 5 * 60 * 1000; try { localStorage.setItem('simple-dashboard-auto', String(auto.checked)); } catch {} tick(); };
+auto.onchange = () => { activeInterval = null; try { localStorage.setItem('simple-dashboard-auto', String(auto.checked)); } catch {} tick(); };
 function tick() {
-  if (!auto.checked) { $('#auto-status').textContent = '自动已关闭'; return; }
-  if (!inCollectionWindow()) { $('#auto-status').textContent = '非采集时段，暂停'; next = Date.now() + 5 * 60 * 1000; return; }
-  if (updater.isBusy()) { $('#auto-status').textContent = '采集中，等待完成'; next = Date.now() + 5 * 60 * 1000; return; }
-  const seconds = Math.max(0, Math.ceil((next - Date.now()) / 1000));
-  $('#auto-status').textContent = `下次 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  if (seconds === 0) { next = Date.now() + 5 * 60 * 1000; void updater.start(); }
+  if (!auto.checked) { $('#auto-status').textContent = '自动已关闭'; activeInterval = null; return; }
+  const now = new Date(), interval = collectionIntervalMs(now);
+  if (interval === null) { $('#auto-status').textContent = '非采集时段，暂停'; activeInterval = null; return; }
+  if (interval !== activeInterval) { activeInterval = interval; next = now.getTime() + interval; }
+  if (updater.isBusy()) { $('#auto-status').textContent = `每${interval / 1000}秒 · 采集中，等待完成`; return; }
+  const seconds = Math.max(0, Math.ceil((next - now.getTime()) / 1000));
+  $('#auto-status').textContent = `每${interval / 1000}秒 · 下次 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  if (seconds === 0) { next = now.getTime() + interval; void updater.start(); }
 }
 tick();
 let clock = setInterval(tick, 1000);

@@ -21,8 +21,15 @@ export function simpleSummary(data) {
 }
 
 // Explicitly a weekday time window, not an exchange holiday calendar.
-export function inCollectionWindow(now = new Date()) {
+export function collectionIntervalMs(now = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(p => [p.type, p.value]));
   const minute = Number(parts.hour) * 60 + Number(parts.minute);
-  return !['Sat', 'Sun'].includes(parts.weekday) && (minute >= 570 && minute < 690 || minute >= 780 && minute < 900);
+  if (['Sat', 'Sun'].includes(parts.weekday)) return null;
+  if (minute >= 570 && minute < 600 || minute >= 855 && minute < 900) return 30_000;
+  if (minute >= 600 && minute < 660 || minute >= 780 && minute < 855) return 60_000;
+  return null;
+}
+
+export function inCollectionWindow(now = new Date()) {
+  return collectionIntervalMs(now) !== null;
 }

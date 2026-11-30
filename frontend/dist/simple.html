@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="市场情绪与资金流向简易看板：涨跌停、资金排名、ETF估算净流入和连板梯队。"><title>市场情绪与资金流向 · 简易看板</title><link rel="stylesheet" href="assets/simple.css"></head>
+<body>
+<main class="terminal">
+  <header class="toolbar">
+    <div class="title-group"><h1><span class="app-mark" aria-hidden="true">观</span>市场情绪与资金流向看板<span class="version">简易版</span></h1><p class="metadata">数据来源：东方财富 / 同花顺 / 上交所 <span id="snapshot-time">正在读取快照…</span></p></div>
+    <div class="toolbar-actions"><a class="view-link" href="index.html">完整看板</a><div class="auto-controls"><label><input id="auto-update" type="checkbox">自动采集</label><span id="auto-status">自动已关闭</span></div><button id="update-dashboard" class="refresh-button" data-idle-label="手动刷新">手动刷新</button></div>
+  </header>
+  <p id="load-status" class="load-status" role="status" aria-live="polite">正在加载已采集数据…</p>
+  <section id="update-panel" class="update-panel" hidden aria-label="采集进度"><p id="update-message" role="status" aria-live="polite"></p><details><summary>采集详情</summary><ul id="update-modules"></ul></details></section>
+  <section class="market-strip" aria-label="资金概览">
+    <div class="market-tile"><span>融资余额 · 沪深京</span><div><strong id="margin-balance">—</strong><small id="margin-date">等待数据</small></div></div>
+    <div class="market-tile"><span>融资买入占A股成交额</span><div><strong id="buy-ratio">—</strong><small id="ratio-date">等待同日成交额</small></div></div>
+    <div class="market-tile"><span>ETF 单日估算净流入</span><div><strong id="etf-flow">—</strong><small id="flow-coverage">等待同日净值</small></div></div>
+  </section>
+  <div class="dashboard-grid">
+    <section class="tile hero"><h2>涨停 / 跌停股票数</h2><div class="metric-pair"><div><strong id="limit-up" class="positive">—</strong><span>涨停家数</span></div><div><strong id="limit-down" class="negative">—</strong><span>跌停家数</span></div></div><p class="tile-note" id="limit-scope">同花顺默认沪深股池</p></section>
+    <section class="tile hero"><h2>上涨 / 下跌股票数</h2><div class="metric-pair"><div><strong id="up-count" class="positive">—</strong><span>上涨家数</span></div><div><strong id="down-count" class="negative">—</strong><span>下跌家数</span></div></div><p class="tile-note" id="breadth-note">沪深京 A 股，含 ST</p></section>
+    <section class="tile hero"><h2>涨停炸板率</h2><div class="rate-metric"><strong id="break-rate" class="positive">—</strong><span id="break-detail">等待数据</span></div><p class="tile-note">炸板家数 ÷（涨停家数 + 炸板家数）</p></section>
+    <section class="tile ranking"><div class="tile-heading"><h2>ETF 估算净流入前 3</h2><a href="index.html#funding" aria-label="查看ETF完整数据">详情</a></div><ol id="etf-leaders" class="rank-list"></ol><p class="tile-note" id="etf-leaders-note">上交所 ETF · 已匹配净值样本</p></section>
+    <section class="tile ranking"><div class="tile-heading"><h2>资金净流入行业前 3</h2><a href="index.html#funding" aria-label="查看行业完整数据">详情</a></div><ol id="board-leaders" class="rank-list"></ol><p class="tile-note" id="board-leaders-note">主力净流入 · 今日</p></section>
+    <section class="tile ranking"><h2>连续 5 日估算净流入 ETF</h2><ol id="continuous-etf" class="rank-list"></ol><p class="tile-note" id="continuous-note">连续5个披露日每日估算为正，按5日合计排序</p></section>
+    <section class="tile lower"><h2>连板高度 <span>（≥3板梯队）</span></h2><div id="ladder" class="ladder"></div><p class="tile-note">连续涨停天数，同花顺默认沪深股池</p></section>
+    <section class="tile lower"><h2>连板梯队分布 <span>（按股票家数）</span></h2><div id="distribution" class="distribution"></div><p class="tile-note">首板按涨停总数减去高阶梯队家数计算</p></section>
+    <section class="tile lower"><div class="tile-heading"><h2>一年新高强势名单</h2><a href="index.html#sentiment" aria-label="查看完整市场情绪数据">详情</a></div><ol id="year-highs" class="rank-list stock-list"></ol><p class="tile-note">原站一年新高榜，按当日涨幅排序，含 ST</p></section>
+  </div>
+  <footer><span id="dates-note">各模块保留独立披露日期</span><span>自动采集：工作日 09:30–11:30 / 13:00–15:00，每5分钟一次（北京时间）；未校验节假日。ETF 金额为估算。</span></footer>
+</main>
+<script type="module" src="assets/simple.mjs"></script>
+</body></html>

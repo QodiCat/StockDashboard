@@ -5,6 +5,7 @@ export function attachDashboardUpdate({ onComplete, fetcher = fetch, pollMs = 15
   const panel = document.querySelector('#update-panel');
   const message = document.querySelector('#update-message');
   const list = document.querySelector('#update-modules');
+  const idleLabel = button.dataset?.idleLabel || '一键更新全部数据';
   let timer, busy = false, completedId, lastTask, operation = 0;
   async function request(path, options = {}) {
     const response = await fetcher(path, { cache: 'no-store', signal: AbortSignal.timeout(10000), ...options });
@@ -19,7 +20,7 @@ export function attachDashboardUpdate({ onComplete, fetcher = fetch, pollMs = 15
     lastTask = task;
     busy = task.status === 'running';
     button.disabled = busy;
-    button.textContent = busy ? '正在更新…' : '一键更新全部数据';
+    button.textContent = busy ? '正在更新…' : idleLabel;
     if (task.status === 'idle') return;
     panel.hidden = false;
     panel.setAttribute('aria-busy', String(busy));
@@ -43,7 +44,7 @@ export function attachDashboardUpdate({ onComplete, fetcher = fetch, pollMs = 15
     message.textContent = `${error.message}${retry ? ' 正在重试查询，后台采集可能仍在运行。' : ''}`;
     panel.setAttribute('aria-busy', String(retry));
     button.disabled = retry;
-    button.textContent = retry ? '正在查询更新进度…' : '一键更新全部数据';
+    button.textContent = retry ? '正在查询更新进度…' : idleLabel;
     busy = retry;
     if (retry) schedule();
   }
@@ -75,4 +76,5 @@ export function attachDashboardUpdate({ onComplete, fetcher = fetch, pollMs = 15
   void check();
   window.addEventListener('pagehide', () => clearTimeout(timer), { once: true });
   window.addEventListener('pageshow', event => { if (event.persisted) void check(); });
+  return { start: () => button.onclick(), isBusy: () => busy };
 }

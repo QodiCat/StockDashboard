@@ -5,4 +5,5 @@
 .update-panel ul { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.8; }
 .update-panel li[data-status="failed"] { color: #b42318; }
 .update-panel li[data-status="succeeded"] { color: #157347; }
+.update-panel li[data-status="partial"] { color: #8a5b16; }
 .heading > .actions { flex-wrap: wrap; }

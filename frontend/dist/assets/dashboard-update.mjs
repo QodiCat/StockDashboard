@@ -1,4 +1,4 @@
-const labels = { pending: '等待', running: '采集中', succeeded: '采集成功', failed: '失败' };
+const labels = { pending: '等待', running: '处理中', succeeded: '成功', partial: '部分完成', failed: '失败' };
 
 export function attachDashboardUpdate({ onComplete, fetcher = fetch, pollMs = 1500 }) {
   const button = document.querySelector('#update-dashboard');

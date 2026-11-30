@@ -9,8 +9,11 @@ export function sortedRows(rows, key, direction = -1, query = '') {
     return direction * (av - bv) || a.code.localeCompare(b.code);
   });
 }
-export function etfRows(rows, period) {
-  return rows.map(row => ({ ...row, change: row[`shareChange${period}d10k`] == null ? null : Number(row[`shareChange${period}d10k`]), baseDate: row[`baseDate${period}d`] }));
+export function etfRows(rows, period, flow = null) {
+  const flows = new Map((flow?.rows || []).map(row => [row.code, row]));
+  return rows.map(row => ({ ...row, change: row[`shareChange${period}d10k`] == null ? null : Number(row[`shareChange${period}d10k`]), baseDate: row[`baseDate${period}d`],
+    amount: flows.get(row.code)?.periods?.[period]?.amount ?? null, nav: flows.get(row.code)?.nav ?? null,
+    flowReason: flows.get(row.code)?.periods?.[period]?.reason || (flow ? '' : '尚未计算同日净值估算') }));
 }
 export function sentimentCards(summary) {
   const { board: b, breadth: a, extremes: e } = summary;

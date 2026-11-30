@@ -100,11 +100,21 @@ export function createUpdateManager({ root = resolve(scripts, '..'), run = runSc
       if (!succeeded.length) throw new Error('全部来源采集失败，保留上次数据。请检查网络或代理设置。');
       current.message = '正在校验并发布数据';
       await syncDashboard({ root: workspace, modules: succeeded });
+      const metrics = { key: 'metrics', name: '成交额与ETF净值计算', status: 'running', message: '正在匹配同日成交额及基金净值' };
+      current.modules.push(metrics);
+      try {
+        await run('fetch-derived-metrics.mjs', workspace, message => { metrics.message = message; });
+        metrics.status = 'succeeded';
+        const calculated = JSON.parse(await readFile(join(stagedData, 'dashboard.json'), 'utf8'));
+        if (calculated.availability.financingBuyRatio.value === null || !calculated.etfFlow?.periods?.[1]?.complete) {
+          metrics.status = 'partial'; metrics.message = '部分指标缺失，详见页面覆盖数量与原因';
+        }
+      } catch (error) { metrics.status = 'failed'; metrics.message = error.message.slice(0, 500); }
       await validate(stagedData);
       await publish(stagedData, liveData, current.id);
       for (const module of current.modules) if (module.status === 'succeeded') module.message = '已更新';
-      current.status = succeeded.length === jobs.length ? 'succeeded' : 'partial';
-      current.message = succeeded.length === jobs.length ? '全部模块更新完成' : '部分模块更新完成，失败模块保留上次数据';
+      current.status = succeeded.length === jobs.length && metrics.status === 'succeeded' ? 'succeeded' : 'partial';
+      current.message = current.status === 'succeeded' ? '源站最新披露数据采集及指标计算完成（数据日期见各模块）' : '采集完成，部分来源或指标不完整，详情见下方及各模块';
     } catch (error) { current.status = 'failed'; current.message = error.message.slice(0, 500); }
     finally { current.finishedAt = new Date().toISOString(); }
   }

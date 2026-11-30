@@ -21,7 +21,8 @@
     </section>
     <section id="margin-section" aria-label="融资融券模块">
     <div class="module-heading"><div><h2>融资余额 / 融资买入占比</h2><p>保留四市场、1 / 3 / 5 / 10日趋势和完整交易明细</p></div><div class="actions"><button id="refresh">更新当前市场</button><button id="export" class="primary">导出两融 CSV</button></div></div>
-    <div class="data-notice" id="financing-ratio-notice">融资买入占比：待补数据。需同日、同市场成交金额；下方“融资余额占流通市值比”是另一项指标。</div>
+    <div class="data-notice" id="financing-ratio-notice">正在匹配同日融资买入额与A股成交额。</div>
+    <a id="financing-ratios-download" href="data/downloads/financing-ratios.csv" hidden download>下载各市场融资买入占比及计算口径 CSV</a>
   <div id="status" class="status" role="status" aria-live="polite">正在加载已抓取数据……</div>
   <section class="stats" id="stats" aria-label="最新交易日概况"></section>
   <section class="panel" aria-label="融资融券趋势图">
@@ -35,10 +36,11 @@
   <section class="panel detail"><div class="table-heading"><div><h2>交易数据明细</h2><p id="table-subtitle"></p></div><span class="tag" id="period-tag">3日累计</span></div><div class="table-scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table></div><div class="pagination"><span id="page-info"></span><div><button id="prev">上一页</button><button id="next">下一页</button></div></div></section>
     </section>
     <section class="panel" id="etf-section"><div class="table-heading"><div><h2>ETF 净流入观察</h2><p id="etf-date"></p></div><a href="data/downloads/etf-latest.csv" class="download-link" download>下载 ETF 指标 CSV</a></div>
-      <div class="data-notice inside-notice">金额净流入：待补同日基金净值。当前展示上交所 ETF 份额净变化，单位为万份，未经份额折算调整，不直接视为资金净流入金额。</div>
+      <div id="etf-flow-notice" class="data-notice inside-notice">正在加载同日净值与估算净流入。</div>
       <div class="filter-row"><div class="pill-group" aria-label="ETF份额变化周期"><button data-etf-period="1" class="active">1日</button><button data-etf-period="5">5日</button><button data-etf-period="10">10日</button></div><input id="etf-search" type="search" placeholder="搜索基金代码 / 名称" aria-label="搜索ETF"><button id="etf-sort">份额净变化 · 降序</button><a href="data/downloads/etf-history.csv" download>11个交易日份额历史</a></div>
       <div id="etf-stats" class="inline-stats"></div>
-      <div class="table-scroll"><table><thead><tr><th>基金</th><th>代码</th><th>总份额（万份）</th><th>份额净变化（万份）</th><th>基期日期</th><th>记录状态</th></tr></thead><tbody id="etf-body"></tbody></table></div>
+      <div class="inside-notice"><a id="etf-flows-download" href="data/downloads/etf-flows.csv" hidden download>下载估算净流入及缺失原因 CSV</a></div>
+      <div class="table-scroll"><table><thead><tr><th>基金</th><th>代码</th><th>总份额（万份）</th><th>份额净变化（万份）</th><th>基期日期</th><th>最新单位净值（元）</th><th>区间估算净流入</th><th>估算状态</th></tr></thead><tbody id="etf-body"></tbody></table></div>
       <div class="pagination"><span id="etf-page-info"></span><div><button id="etf-prev">上一页</button><button id="etf-next">下一页</button></div></div>
     </section>
   </div>

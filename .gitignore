@@ -1,8 +1,11 @@
 # Generated market data
+*.csv
 /data/eastmoney/
 /data/sse-etf/
 /data/sentiment/
 /data/update-runs/
+/data/derived/
+/frontend/dist/data/metrics-cache.json
 *.tmp
 /frontend/.sites-checkout*/
 /artifacts/

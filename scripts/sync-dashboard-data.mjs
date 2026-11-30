@@ -2,6 +2,7 @@ import { readFile, readdir, mkdir, writeFile, copyFile, rename } from 'node:fs/p
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PERIODS, TYPES } from './fetch-eastmoney.mjs';
+import { applyDerived } from './derived-model.mjs';
 
 const json = async path => JSON.parse(await readFile(path, 'utf8'));
 async function latestRun(root, required) {
@@ -51,8 +52,10 @@ export async function syncDashboard({ root = process.cwd(), modules = null } = {
   const margin = await json(join(dest, 'latest.json'));
   const snapshot = { builtAt: new Date().toISOString(), boards, etf, sentiment,
     marginOverview: { fetchedAt: margin.fetchedAt, rows: Object.fromEntries(Object.entries(margin.markets).map(([key, value]) => [key, value.rows[0]])) },
-    availability: { financingBuyRatio: { value: null, reason: '尚缺与融资买入额同日期、同市场的成交金额，暂未计算融资买入占比。' },
-      etfNetInflowAmount: { value: null, reason: '上交所来源仅提供份额，未匹配同日基金净值；暂未计算金额净流入。' } } };
+  };
+  let derived;
+  try { derived = await json(join(dest, 'derived-metrics.json')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  applyDerived(snapshot, derived);
   await writeFile(join(dest, 'dashboard.json.tmp'), JSON.stringify(snapshot));
   await rename(join(dest, 'dashboard.json.tmp'), join(dest, 'dashboard.json'));
   console.log(`已同步9组板块、${etf.rows.length}只ETF、${sentiment.date}情绪指标和两融概况到前端。`);

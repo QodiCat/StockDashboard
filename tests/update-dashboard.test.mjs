@@ -69,10 +69,11 @@ test('validation failure after collection never publishes staged data', async t 
   assert.deepEqual(await Promise.all(['dashboard.json', 'latest.json'].map(file => data(root, file))), before);
 });
 
-test('all four successful collectors publish normalized snapshots and downloads together', async t => {
+test('successful collectors publish normalized snapshots even when derived metric collection fails', async t => {
   const root = await fixture(t);
   const baseline = JSON.parse(await data(root, 'dashboard.json'));
   const manager = createUpdateManager({ root, run: async (script, workspace) => {
+    if (script === 'fetch-derived-metrics.mjs') throw new Error('模拟净值采集失败');
     const runDir = async folder => { const dir = join(workspace, 'data', folder, '2026-11-30-test'); await mkdir(dir, { recursive: true }); return dir; };
     const save = (dir, file, value) => writeFile(join(dir, file), JSON.stringify(value));
     const csv = (dir, file, existing) => cp(join(workspace, 'frontend/dist/data/downloads', existing), join(dir, file));
@@ -98,8 +99,9 @@ test('all four successful collectors publish normalized snapshots and downloads 
     // The margin fixture already contains a complete four-market snapshot.
   } });
   manager.start(); await manager.wait();
-  assert.equal(manager.status().status, 'succeeded', manager.status().message);
-  assert.ok(manager.status().modules.every(module => module.status === 'succeeded' && module.message === '已更新'));
+  assert.equal(manager.status().status, 'partial', manager.status().message);
+  assert.ok(manager.status().modules.slice(0, 4).every(module => module.status === 'succeeded' && module.message === '已更新'));
+  assert.equal(manager.status().modules.at(-1).status, 'failed');
   const updated = JSON.parse(await data(root, 'dashboard.json'));
   assert.equal(updated.boards.industry.today.fetchedAt, '2026-11-30');
   assert.deepEqual(updated.etf.rows, baseline.etf.rows);

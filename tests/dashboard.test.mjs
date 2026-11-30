@@ -37,8 +37,13 @@ test('two-panel snapshot is complete, unknown amounts stay null, and all downloa
     assert.equal(new Set(group.rows.map(r => r.code)).size, group.total);
     await access(`frontend/dist/data/downloads/board-${type}${period === 'today' ? '' : `-${period}`}.csv`);
   }
-  assert.ok(data.etf.rows.length > 0); assert.equal(data.availability.etfNetInflowAmount.value, null);
-  assert.equal(data.availability.financingBuyRatio.value, null);
+  assert.ok(data.etf.rows.length > 0);
+  for (const metric of Object.values(data.availability)) assert.ok(metric.value === null || Number.isFinite(metric.value));
+  if (data.etfFlow) {
+    assert.equal(data.etfFlow.date, data.etf.latestDate);
+    assert.equal(data.etfFlow.periods[1].total, data.etf.rows.length);
+    assert.ok(data.etfFlow.periods[1].covered <= data.etf.rows.length);
+  }
   const cards = sentimentCards(data.sentiment);
   assert.equal(cards.length, 8); assert.equal(cards[0].value, `${data.sentiment.board.limitUp} / ${data.sentiment.board.limitDown}`);
   assert.equal(data.sentiment.details.limitUp.length, data.sentiment.board.limitUp);

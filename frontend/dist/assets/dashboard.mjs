@@ -30,14 +30,19 @@ function chart(id, option) { const node = $(`#${id}`); if (!node.getBoundingClie
   const instance = charts.get(id) ?? echarts.init(node); charts.set(id, instance); instance.resize(); instance.setOption({ animation: false, textStyle: { fontFamily: 'Microsoft YaHei, sans-serif', color: '#65768e' }, ...option }, true); }
 function fundsOverview() {
   const data = state.data, margin = data.marginOverview.rows.all, board = data.boards.industry.today;
+  const ratio = data.availability.financingBuyRatio, flow = data.availability.etfNetInflowAmount;
   const leader = sortedRows(board.rows, 'mainFlow')[0];
   cards('#funding-cards', [
     { label: '主力净流入 · 行业榜首', value: format(leader.mainFlow), foot: `${leader.name} · ${board.dates.join(' / ') || '更新时间缺失'}` },
     { label: '融资余额 · 沪深京合计', value: format(margin.RZYE), foot: `最新披露 ${margin.DIM_DATE.slice(0, 10)} · 融资买入额 ${format(margin.RZMRE)}` },
-    { label: '融资买入占比', value: '待补数据', pending: true, foot: '尚缺同日、同市场成交金额' },
-    { label: 'ETF 净流入金额', value: '待补基金净值', pending: true, foot: `已接入 ${data.etf.rows.length} 只ETF份额 · ${data.etf.latestDate}` },
+    { label: '融资买入占A股成交额 · 沪深京', value: numeric(ratio.value, '%'), pending: ratio.value === null,
+      foot: ratio.value === null ? ratio.reason : `${ratio.date} · ${format(ratio.buyAmount)} / ${format(ratio.turnoverAmount)}` },
+    { label: `ETF 1日估算净流入${flow.value !== null && !flow.complete ? ' · 部分合计' : ''}`, value: format(flow.value), pending: flow.value === null,
+      foot: flow.value === null ? flow.reason : `${flow.date} · 已匹配 ${flow.covered}/${flow.total} 只上交所ETF` },
   ]);
-  $('#financing-ratio-notice').textContent = `融资买入占比：待补数据。${data.availability.financingBuyRatio.reason} 下方“融资余额占流通市值比”是另一项指标。`;
+  const markets = { all: '沪深京', sh: '沪市', sz: '深市', bj: '京市' };
+  $('#financing-ratio-notice').textContent = `${Object.entries(data.financingRatios || {}).map(([key, r]) => `${markets[key]} ${r.date}：${numeric(r.value, '%')}${r.value === null ? `（${r.reason}）` : ''}`).join('；') || ratio.reason}。${ratio.method || ''} 下方“融资余额占流通市值比”使用不同分母。`;
+  $('#financing-ratios-download').hidden = !data.financingRatios;
 }
 function renderBoards() {
   const data = state.data.boards[state.board][state.boardPeriod];
@@ -62,10 +67,13 @@ function renderBoards() {
 }
 function renderEtf() {
   const source = state.data.etf;
-  const all = etfRows(source.rows, state.etfPeriod), rows = sortedRows(all, 'change', state.etfSort, $('#etf-search').value);
+  const flow = state.data.etfFlow, summary = flow?.periods?.[state.etfPeriod];
+  const all = etfRows(source.rows, state.etfPeriod, flow), rows = sortedRows(all, 'amount', state.etfSort, $('#etf-search').value);
   active('[data-etf-period]', 'etfPeriod', state.etfPeriod);
-  $('#etf-sort').textContent = `份额净变化 · ${state.etfSort === -1 ? '降序' : '升序'}`;
-  $('#etf-date').textContent = `最新披露 ${source.latestDate} · 上交所 ${source.rows.length} 只ETF · ${state.etfPeriod}日份额变化`;
+  $('#etf-sort').textContent = `估算净流入 · ${state.etfSort === -1 ? '降序' : '升序'}`;
+  $('#etf-date').textContent = `最新披露 ${source.latestDate} · 上交所 ${source.rows.length} 只ETF · ${state.etfPeriod}日变化`;
+  $('#etf-flow-notice').textContent = `${flow?.method || '等待同日基金净值匹配。'} ${summary ? `当前${state.etfPeriod}日覆盖 ${summary.covered}/${summary.total} 只；${summary.complete ? '全部合计' : '已匹配基金部分合计'} ${format(summary.value)}。` : ''}`;
+  $('#etf-flows-download').hidden = !flow;
   $('#etf-stats').replaceChildren(...[
     [all.filter(r => r.change > 0).length, '只份额增加'], [all.filter(r => r.change < 0).length, '只份额减少'],
     [all.filter(r => r.change === 0).length, '只份额不变'], [all.filter(r => r.change === null).length, '只缺少基期'],
@@ -73,7 +81,8 @@ function renderEtf() {
   table('#etf-body', page('etf', rows, state.etfPage), [
     { text: r => r.expandedName || r.name }, { text: r => r.code }, { text: r => numeric(Number(r.totalShares10k)) },
     { text: r => numeric(r.change), sign: r => r.change }, { text: r => r.baseDate || '—' },
-    { text: r => r.change === null ? '基期缺失，未按0计算' : '可计算份额变化' },
+    { text: r => r.nav === null ? '—' : r.nav.toFixed(4) }, { text: r => format(r.amount), sign: r => r.amount },
+    { text: r => r.flowReason || '可估算（非实际申赎现金流）' },
   ]);
 }
 function renderSentiment() {

@@ -1,0 +1,122 @@
+import { spawn } from 'node:child_process';
+import { cp, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { syncDashboard } from './sync-dashboard-data.mjs';
+
+const scripts = dirname(fileURLToPath(import.meta.url));
+const jobs = [
+  ['boards', '板块资金', 'fetch-eastmoney.mjs'],
+  ['margin', '融资融券', 'fetch-margin.mjs'],
+  ['etf', 'ETF份额', 'fetch-sse-etf.mjs'],
+  ['sentiment', '市场情绪', 'fetch-sentiment.mjs'],
+];
+
+// Fixed executable and script names: request input never becomes a shell command.
+export function runScript(script, cwd, onLog, timeoutMs = 15 * 60 * 1000) {
+  return new Promise((resolveRun, reject) => {
+    const child = spawn(process.execPath, [join(scripts, script)], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let tail = '', timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeoutMs);
+    const log = chunk => { tail = (tail + chunk.toString()).slice(-3000); onLog(tail.trim().split(/\r?\n/).at(-1)?.slice(0, 300) || '正在请求数据源'); };
+    child.stdout.on('data', log); child.stderr.on('data', log);
+    child.on('error', error => { clearTimeout(timer); reject(error); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      if (timedOut) reject(new Error('采集超时，已终止；请检查网络或代理设置'));
+      else if (code !== 0) reject(new Error(tail.trim().split(/\r?\n/).at(-1) || `采集退出码 ${code}`));
+      else resolveRun();
+    });
+  });
+}
+
+async function validate(dataDir) {
+  const dashboard = JSON.parse(await readFile(join(dataDir, 'dashboard.json'), 'utf8'));
+  const margin = JSON.parse(await readFile(join(dataDir, 'latest.json'), 'utf8'));
+  for (const type of ['industry', 'concept', 'region']) for (const period of ['today', '5d', '10d']) {
+    const group = dashboard.boards?.[type]?.[period];
+    if (!group?.rows?.length || group.rows.length !== group.total) throw new Error('板块数据不完整');
+  }
+  for (const market of ['all', 'sh', 'sz', 'bj']) {
+    const row = margin.markets?.[market]?.rows?.[0];
+    if (!row || row.DIM_DATE !== dashboard.marginOverview?.rows?.[market]?.DIM_DATE) throw new Error('两融快照与概况不一致');
+  }
+  const s = dashboard.sentiment;
+  if (!dashboard.etf?.rows?.length || !s?.date || !s.details ||
+      s.details.limitUp?.length !== s.board.limitUp || s.details.limitDown?.length !== s.board.limitDown ||
+      s.details.high?.length !== s.extremes.high || s.details.low?.length !== s.extremes.low) throw new Error('ETF或情绪数据不完整');
+}
+
+async function filesUnder(dir, prefix = '') {
+  const files = [];
+  for (const entry of await readdir(join(dir, prefix), { withFileTypes: true })) {
+    const name = join(prefix, entry.name);
+    if (entry.isDirectory()) files.push(...await filesUnder(dir, name));
+    else if (!name.endsWith('.tmp')) files.push(name);
+  }
+  return files;
+}
+
+async function publish(source, target, id) {
+  const files = (await filesUnder(source)).sort((a, b) => Number(a === 'dashboard.json') - Number(b === 'dashboard.json'));
+  const backups = new Map(), installed = [];
+  // Stage every file before replacing any public file. Readers never see truncated JSON/CSV.
+  for (const name of files) {
+    const dest = join(target, name);
+    backups.set(name, await readFile(dest).catch(error => { if (error.code === 'ENOENT') return null; throw error; }));
+    await mkdir(dirname(dest), { recursive: true });
+    await cp(join(source, name), `${dest}.${id}.tmp`);
+  }
+  try {
+    for (const name of files) { await rename(`${join(target, name)}.${id}.tmp`, join(target, name)); installed.push(name); }
+  } catch (error) {
+    for (const name of installed.reverse()) if (backups.get(name) !== null) {
+      const dest = join(target, name);
+      await writeFile(`${dest}.${id}.tmp`, backups.get(name));
+      await rename(`${dest}.${id}.tmp`, dest);
+    }
+    throw error;
+  }
+}
+
+export function createUpdateManager({ root = resolve(scripts, '..'), run = runScript } = {}) {
+  let task = { status: 'idle', modules: [] };
+  let pending = Promise.resolve();
+  async function execute(current) {
+    const workspace = join(root, 'data/update-runs', current.id);
+    const stagedData = join(workspace, 'frontend/dist/data'), liveData = join(root, 'frontend/dist/data');
+    try {
+      await mkdir(workspace, { recursive: true });
+      await cp(liveData, stagedData, { recursive: true });
+      for (const [index, [, , script]] of jobs.entries()) {
+        const module = current.modules[index]; module.status = 'running';
+        try {
+          await run(script, workspace, message => { module.message = message; });
+          module.status = 'succeeded'; module.message = '采集完成，等待校验';
+        } catch (error) { module.status = 'failed'; module.message = error.message.slice(0, 500); }
+      }
+      const succeeded = current.modules.filter(m => m.status === 'succeeded').map(m => m.key);
+      if (!succeeded.length) throw new Error('全部来源采集失败，保留上次数据。请检查网络或代理设置。');
+      current.message = '正在校验并发布数据';
+      await syncDashboard({ root: workspace, modules: succeeded });
+      await validate(stagedData);
+      await publish(stagedData, liveData, current.id);
+      for (const module of current.modules) if (module.status === 'succeeded') module.message = '已更新';
+      current.status = succeeded.length === jobs.length ? 'succeeded' : 'partial';
+      current.message = succeeded.length === jobs.length ? '全部模块更新完成' : '部分模块更新完成，失败模块保留上次数据';
+    } catch (error) { current.status = 'failed'; current.message = error.message.slice(0, 500); }
+    finally { current.finishedAt = new Date().toISOString(); }
+  }
+  return {
+    status: () => structuredClone(task),
+    start() {
+      if (task.status === 'running') return { started: false, task: this.status() };
+      task = { id: randomUUID(), status: 'running', startedAt: new Date().toISOString(), message: '正在准备更新',
+        modules: jobs.map(([key, name]) => ({ key, name, status: 'pending', message: '等待采集' })) };
+      pending = execute(task);
+      return { started: true, task: this.status() };
+    },
+    wait: () => pending,
+  };
+}

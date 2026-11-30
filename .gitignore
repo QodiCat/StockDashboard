@@ -2,6 +2,8 @@
 /data/eastmoney/
 /data/sse-etf/
 /data/sentiment/
+/data/update-runs/
+*.tmp
 /frontend/.sites-checkout*/
 /artifacts/
 

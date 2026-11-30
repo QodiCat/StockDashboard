@@ -4,7 +4,8 @@
 <body>
 <header class="topbar"><div class="brand"><span class="brand-icon">▥</span> 股票数据看板 <span class="divider">/</span> <span class="subbrand" id="view-name">资金流向</span></div><span class="header-label">A 股市场观察</span></header>
 <main>
-  <div class="heading"><div><div class="eyebrow">MARKET OBSERVATORY</div><h1>资金流向与市场情绪</h1><p>资金流向观察市场参与，市场情绪观察交易结构。每项指标保留独立的数据日期和口径。</p></div><button id="reload-snapshots">重新加载快照</button></div>
+  <div class="heading"><div><div class="eyebrow">MARKET OBSERVATORY</div><h1>资金流向与市场情绪</h1><p>资金流向观察市场参与，市场情绪观察交易结构。每项指标保留独立的数据日期和口径。</p></div><div class="actions"><button id="reload-snapshots">重新加载快照</button><button id="update-dashboard" class="primary">一键更新全部数据</button></div></div>
+  <section id="update-panel" class="update-panel" hidden aria-label="数据更新进度"><p id="update-message" role="status" aria-live="polite"></p><ul id="update-modules"></ul></section>
   <nav class="view-tabs" aria-label="看板板块"><button data-view="funding" class="active" aria-pressed="true">资金流向<span>主力资金 · 两融 · ETF</span></button><button data-view="sentiment" aria-pressed="false">市场情绪<span>涨跌停 · 连板 · 市场宽度</span></button></nav>
   <p id="dashboard-status" class="status" role="status" aria-live="polite">正在加载看板快照……</p>
   <div id="funding-view">
@@ -52,7 +53,7 @@
     </section>
     <details class="panel methodology"><summary>统计范围与计算口径</summary><div id="sentiment-method"></div><a href="data/downloads/sentiment-breadth.csv" download>下载完整涨跌行情 CSV</a></details>
   </div>
-  <footer>来源：东方财富、上交所、同花顺公开数据。金额、份额与家数分别显示，各模块数据日期可能不同。<br>页面打开时加载已抓取快照。“重新加载快照”读取已同步文件；两融模块可单独请求更新。源站未披露或未取得的数据保留为空。</footer>
+  <footer>来源：东方财富、上交所、同花顺公开数据。金额、份额与家数分别显示，各模块数据日期可能不同。<br>“一键更新全部数据”通过本地服务重新采集，可能需要数分钟；失败模块保留上次数据。“重新加载快照”读取已同步文件。源站未披露或未取得的数据保留为空。</footer>
 </main>
 <script src="assets/echarts.min.js"></script><script type="module" src="assets/dashboard.mjs"></script><script type="module" src="assets/app.mjs"></script>
 </body></html>

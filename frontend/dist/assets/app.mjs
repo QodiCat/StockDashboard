@@ -143,7 +143,7 @@ $('#refresh').onclick = async () => {
 window.addEventListener('resize', () => { if (state.data) renderChart(visibleRows()); chart?.resize(); });
 window.addEventListener('dashboard:viewchange', () => { if (state.data && !$('#funding-view').hidden) { renderChart(visibleRows()); chart?.resize(); } });
 async function loadMarginSnapshot() { try {
-  const response = await fetch('data/latest.json'); if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const response = await fetch('data/latest.json', { cache: 'no-store' }); if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
   for (const market of Object.keys(MARKETS)) { if (!data.markets?.[market]?.rows?.length) throw new Error('缺少市场数据'); }
   state.data = data; render();

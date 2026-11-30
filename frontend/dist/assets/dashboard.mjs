@@ -1,5 +1,6 @@
 import { format } from './margin-model.mjs';
 import { finite, signedClass, sortedRows, etfRows, sentimentCards } from './dashboard-model.mjs';
+import { attachDashboardUpdate } from './dashboard-update.mjs';
 const $ = s => document.querySelector(s);
 const state = { data: null, view: location.hash === '#sentiment' ? 'sentiment' : 'funding', board: 'industry', boardPeriod: 'today', boardPage: 0, boardSort: -1, etfPeriod: 1, etfPage: 0, etfSort: -1, emotion: 'limitUp', emotionPage: 0 };
 const charts = new Map();
@@ -130,7 +131,8 @@ async function load() {
     fundsOverview(); renderBoards(); renderEtf(); renderSentiment();
     $('#dashboard-status').textContent = `资金与情绪已接入 · 板块 ${data.boards.industry.today.dates.join(' / ')} · 两融 ${data.marginOverview.rows.all.DIM_DATE.slice(0, 10)} · ETF ${data.etf.latestDate} · 情绪 ${data.sentiment.date} · 每项均为已抓取数据`;
     window.dispatchEvent(new Event('dashboard:reload'));
-  } catch (error) { $('#dashboard-status').textContent = `看板加载失败：${error.message}。${state.data ? '保留上次已加载数据。' : '请运行 node scripts/sync-dashboard-data.mjs 后重新加载。'}`; }
+    return true;
+  } catch (error) { $('#dashboard-status').textContent = `看板加载失败：${error.message}。${state.data ? '保留上次已加载数据。' : '请运行 node scripts/sync-dashboard-data.mjs 后重新加载。'}`; return false; }
   finally { $('#reload-snapshots').disabled = false; }
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => applyView(b.dataset.view));
@@ -149,3 +151,4 @@ window.addEventListener('hashchange', () => { if (location.hash === '#sentiment'
 window.addEventListener('resize', () => { for (const instance of charts.values()) instance.resize(); });
 applyView(state.view, false);
 await load();
+attachDashboardUpdate({ onComplete: load });

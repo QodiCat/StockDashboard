@@ -1,4 +1,4 @@
-import { readFile, readdir, mkdir, writeFile, copyFile } from 'node:fs/promises';
+import { readFile, readdir, mkdir, writeFile, copyFile, rename } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PERIODS, TYPES } from './fetch-eastmoney.mjs';
@@ -24,26 +24,28 @@ export function normalizeBoard(result) {
   return { type: result.type, name: TYPES[result.type].name, period: result.period ?? 'today', total: result.total,
     dates, fetchedAt: result.pages.at(-1).fetchedAt, rows };
 }
-export async function syncDashboard() {
-  const dest = resolve('frontend/dist/data'), downloads = join(dest, 'downloads');
+export async function syncDashboard({ root = process.cwd(), modules = null } = {}) {
+  const dest = resolve(root, 'frontend/dist/data'), downloads = join(dest, 'downloads');
   await mkdir(downloads, { recursive: true });
+  const previous = modules ? await json(join(dest, 'dashboard.json')) : null;
+  const includes = key => !modules || modules.includes(key);
   const boardFiles = Object.keys(TYPES).flatMap(type => Object.keys(PERIODS).map(period => `${type}${period === 'today' ? '' : `-${period}`}.json`));
-  const boardRun = await latestRun('data/eastmoney', boardFiles);
-  const etfRun = await latestRun('data/sse-etf', ['indicators.json', 'latest.csv', 'history.csv']);
-  const moodRun = await latestRun('data/sentiment', ['summary.json', 'raw.json', 'summary.csv']);
-  const boards = {};
-  for (const file of boardFiles) {
+  const boardRun = includes('boards') ? await latestRun(resolve(root, 'data/eastmoney'), boardFiles) : null;
+  const etfRun = includes('etf') ? await latestRun(resolve(root, 'data/sse-etf'), ['indicators.json', 'latest.csv', 'history.csv']) : null;
+  const moodRun = includes('sentiment') ? await latestRun(resolve(root, 'data/sentiment'), ['summary.json', 'raw.json', 'summary.csv']) : null;
+  const boards = boardRun ? {} : previous.boards;
+  for (const file of boardRun ? boardFiles : []) {
     const normalized = normalizeBoard(await json(join(boardRun, file)));
     (boards[normalized.type] ??= {})[normalized.period] = normalized;
     await copyFile(join(boardRun, file.replace('.json', '.csv')), join(downloads, `board-${file.replace('.json', '.csv')}`));
   }
-  const etf = await json(join(etfRun, 'indicators.json'));
-  const summary = await json(join(moodRun, 'summary.json')), raw = await json(join(moodRun, 'raw.json'));
-  const sentiment = { ...summary, details: { limitUp: raw.pools.limit_up_pool.rows, limitDown: raw.pools.lower_limit_pool.rows,
+  const etf = etfRun ? await json(join(etfRun, 'indicators.json')) : previous.etf;
+  const summary = moodRun ? await json(join(moodRun, 'summary.json')) : null, raw = moodRun ? await json(join(moodRun, 'raw.json')) : null;
+  const sentiment = moodRun ? { ...summary, details: { limitUp: raw.pools.limit_up_pool.rows, limitDown: raw.pools.lower_limit_pool.rows,
     broken: raw.pools.open_limit_pool.rows, ladder: raw.ladder.response.data,
-    high: raw.high.rows, low: raw.low.rows } };
-  for (const file of ['latest.csv', 'history.csv']) await copyFile(join(etfRun, file), join(downloads, `etf-${file}`));
-  for (const file of ['summary.csv', 'limit_up_pool.csv', 'lower_limit_pool.csv', 'open_limit_pool.csv', 'ladder.csv', 'breadth.csv', 'year_high.csv', 'year_low.csv']) {
+    high: raw.high.rows, low: raw.low.rows } } : previous.sentiment;
+  for (const file of etfRun ? ['latest.csv', 'history.csv'] : []) await copyFile(join(etfRun, file), join(downloads, `etf-${file}`));
+  for (const file of moodRun ? ['summary.csv', 'limit_up_pool.csv', 'lower_limit_pool.csv', 'open_limit_pool.csv', 'ladder.csv', 'breadth.csv', 'year_high.csv', 'year_low.csv'] : []) {
     await copyFile(join(moodRun, file), join(downloads, `sentiment-${file}`));
   }
   const margin = await json(join(dest, 'latest.json'));
@@ -51,7 +53,8 @@ export async function syncDashboard() {
     marginOverview: { fetchedAt: margin.fetchedAt, rows: Object.fromEntries(Object.entries(margin.markets).map(([key, value]) => [key, value.rows[0]])) },
     availability: { financingBuyRatio: { value: null, reason: '尚缺与融资买入额同日期、同市场的成交金额，暂未计算融资买入占比。' },
       etfNetInflowAmount: { value: null, reason: '上交所来源仅提供份额，未匹配同日基金净值；暂未计算金额净流入。' } } };
-  await writeFile(join(dest, 'dashboard.json'), JSON.stringify(snapshot));
+  await writeFile(join(dest, 'dashboard.json.tmp'), JSON.stringify(snapshot));
+  await rename(join(dest, 'dashboard.json.tmp'), join(dest, 'dashboard.json'));
   console.log(`已同步9组板块、${etf.rows.length}只ETF、${sentiment.date}情绪指标和两融概况到前端。`);
   return snapshot;
 }

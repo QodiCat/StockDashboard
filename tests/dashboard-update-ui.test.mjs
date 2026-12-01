@@ -51,3 +51,26 @@ test('lost POST response resumes accepted job by querying status and refreshes o
   await until(() => reloads === 1);
   assert.equal(posts, 1);
 });
+
+test('automatic simple start uses its dedicated endpoint while a manual click still uses full update', async t => {
+  const ui = dom(t), paths = [];
+  const updater = attachDashboardUpdate({ fetcher: async (path, options) => {
+    if (options.method === 'POST') paths.push(path);
+    return response({ status: 'idle', modules: [] });
+  }, onComplete: async () => true });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await updater.start('simple');
+  await ui['#update-dashboard'].onclick();
+  assert.deepEqual(paths, ['/api/update/simple', '/api/update']);
+});
+
+test('an old local server shows restart guidance and clears unrelated previous module errors', async t => {
+  const ui = dom(t);
+  const updater = attachDashboardUpdate({ fetcher: async (path, options) =>
+    options.method === 'POST' ? response({}, 404) : response(finished), onComplete: async () => true });
+  await until(() => ui['#update-modules'].children.length === 1);
+  await updater.start('simple');
+  assert.match(ui['#update-message'].textContent, /重启本地看板服务/);
+  assert.equal(ui['#update-modules'].children.length, 0);
+  assert.equal(ui['#update-dashboard'].disabled, false);
+});

@@ -1,5 +1,19 @@
 import { finite, sortedRows } from './dashboard-model.mjs';
 
+export function mergeSimpleSnapshot(baseline, patch) {
+  if (!patch || patch.baseBuiltAt !== baseline.builtAt) return baseline;
+  const s = baseline.sentiment;
+  return { ...baseline, builtAt: patch.builtAt,
+    boards: { ...baseline.boards, industry: { ...baseline.boards.industry, today: patch.industry || baseline.boards.industry.today } },
+    sentiment: { ...s,
+      board: patch.limits ? { ...s.board, ...patch.limits.board } : s.board,
+      breadth: patch.breadth ? { ...s.breadth, ...patch.breadth } : s.breadth,
+      extremes: { ...s.extremes, highDate: patch.high?.date || s.date },
+      details: { ...s.details, ladder: patch.limits?.ladder || s.details.ladder, high: patch.high?.rows || s.details.high },
+    },
+  };
+}
+
 export function simpleSummary(data) {
   const s = data.sentiment;
   const flows = (data.etfFlow?.rows || []).map(row => ({ ...row, amount: row.periods?.[1]?.amount ?? null }));

@@ -72,6 +72,7 @@ export const ENDPOINTS = ['https://push2.eastmoney.com', 'https://82.push2.eastm
 // Keep the working node for subsequent pages and board types in this run.
 export function createRequester({
   fetchImpl = fetch, timeout = 15000, attempts = 3, retryDelay = 1000,
+  endpoints = ENDPOINTS,
   onRetry = message => console.error(message),
 } = {}) {
   let preferred = 0;
@@ -79,9 +80,9 @@ export function createRequester({
     getPeriod(period);
     const failures = [];
     for (let attempt = 0; attempt < attempts; attempt++) {
-      const index = (preferred + attempt) % ENDPOINTS.length;
+      const index = (preferred + attempt) % endpoints.length;
       const candidate = new URL(url);
-      candidate.host = new URL(ENDPOINTS[index]).host;
+      candidate.host = new URL(endpoints[index]).host;
       try {
         const response = await fetchImpl(candidate, {
           signal: AbortSignal.timeout(timeout),
@@ -101,7 +102,7 @@ export function createRequester({
         const reason = error.cause?.code ?? error.code ?? error.message;
         failures.push(`${candidate.hostname}: ${reason}`);
         if (attempt < attempts - 1) {
-          const next = new URL(ENDPOINTS[(preferred + attempt + 1) % ENDPOINTS.length]).hostname;
+          const next = new URL(endpoints[(preferred + attempt + 1) % endpoints.length]).hostname;
           onRetry(`${candidate.hostname} 请求失败 (${reason})，切换至 ${next}，第 ${attempt + 2}/${attempts} 次尝试……`);
           await sleep(retryDelay * (attempt + 1));
         }

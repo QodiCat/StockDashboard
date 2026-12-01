@@ -19,12 +19,12 @@ return createServer(async (req, res) => {
     if (pathname.startsWith('/api/')) {
       if (req.headers.origin && req.headers.origin !== url.origin) { json(403, { error: '不允许跨站访问更新接口' }); return; }
       if (pathname === '/api/update/status' && req.method === 'GET') { json(200, updates.status()); return; }
-      if (pathname === '/api/update' && req.method === 'POST') {
+      if (['/api/update', '/api/update/simple'].includes(pathname) && req.method === 'POST') {
         if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') { json(415, { error: '请使用 application/json' }); return; }
         req.resume();
-        const result = updates.start(); json(result.started ? 202 : 200, result.task); return;
+        const result = updates.start(pathname === '/api/update/simple' ? 'simple' : 'full'); json(result.started ? 202 : 200, result.task); return;
       }
-      json(pathname === '/api/update' || pathname === '/api/update/status' ? 405 : 404, { error: '接口或请求方法不支持' }); return;
+      json(['/api/update', '/api/update/simple', '/api/update/status'].includes(pathname) ? 405 : 404, { error: '接口或请求方法不支持' }); return;
     }
     if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
     const path = resolve(frontend, `.${pathname === '/' ? '/index.html' : pathname}`);

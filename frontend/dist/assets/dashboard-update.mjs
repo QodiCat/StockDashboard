@@ -9,7 +9,9 @@ export function attachDashboardUpdate({ onComplete, fetcher = fetch, pollMs = 15
   let timer, busy = false, completedId, lastTask, operation = 0;
   async function request(path, options = {}) {
     const response = await fetcher(path, { cache: 'no-store', signal: AbortSignal.timeout(10000), ...options });
-    if (response.status === 404 || response.status === 405) throw new Error('当前站点未提供更新接口。请在项目目录运行 node scripts/serve-dashboard.mjs，并打开本地看板。');
+    if (response.status === 404 || response.status === 405) throw new Error(path === '/api/update/simple'
+      ? '简易采集接口尚未加载。请重启本地看板服务（node scripts/serve-dashboard.mjs）后刷新页面。'
+      : '当前站点未提供更新接口。请在项目目录运行 node scripts/serve-dashboard.mjs，并打开本地看板。');
     if (!response.ok) throw new Error(`更新服务返回 HTTP ${response.status}`);
     const data = await response.json();
     if (!['idle', 'running', 'succeeded', 'partial', 'failed'].includes(data.status) || !Array.isArray(data.modules)) throw new Error('更新服务响应异常');
@@ -41,6 +43,7 @@ export function attachDashboardUpdate({ onComplete, fetcher = fetch, pollMs = 15
   }
   function failed(error, retry) {
     panel.hidden = false;
+    if (!retry) list.replaceChildren();
     message.textContent = `${error.message}${retry ? ' 正在重试查询，后台采集可能仍在运行。' : ''}`;
     panel.setAttribute('aria-busy', String(retry));
     button.disabled = retry;
@@ -55,13 +58,13 @@ export function attachDashboardUpdate({ onComplete, fetcher = fetch, pollMs = 15
       if (version === operation) await show(task);
     } catch (error) { if (version === operation) failed(error, busy); }
   }
-  button.onclick = async () => {
+  async function start(mode = 'full') {
     if (busy) return;
     operation++;
     clearTimeout(timer); busy = true; button.disabled = true;
     button.textContent = '正在启动更新…'; panel.hidden = false;
     message.textContent = '正在启动采集任务…';
-    try { await show(await request('/api/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })); }
+    try { await show(await request(mode === 'simple' ? '/api/update/simple' : '/api/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })); }
     catch (error) {
       // A lost POST response may still have started a task. Query before allowing another start.
       busy = false;
@@ -71,10 +74,11 @@ export function attachDashboardUpdate({ onComplete, fetcher = fetch, pollMs = 15
         else failed(error, false);
       } catch { failed(error, false); }
     }
-  };
+  }
+  button.onclick = () => start();
   // Restore progress after a page reload; a static deployment remains usable for snapshots.
   void check();
   window.addEventListener('pagehide', () => clearTimeout(timer), { once: true });
   window.addEventListener('pageshow', event => { if (event.persisted) void check(); });
-  return { start: () => button.onclick(), isBusy: () => busy };
+  return { start, isBusy: () => busy };
 }

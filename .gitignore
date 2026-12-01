@@ -6,6 +6,7 @@
 /data/update-runs/
 /data/derived/
 /frontend/dist/data/metrics-cache.json
+/frontend/dist/data/simple-dashboard.json
 *.tmp
 /frontend/.sites-checkout*/
 /artifacts/

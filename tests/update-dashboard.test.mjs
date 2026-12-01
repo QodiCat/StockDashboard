@@ -108,10 +108,11 @@ test('successful collectors publish normalized snapshots even when derived metri
 });
 
 test('HTTP API starts once, exposes progress, rejects cross-site requests and serves local assets', async t => {
-  let starts = 0, current = { status: 'idle', modules: [] };
+  let starts = 0, current = { status: 'idle', modules: [] }, requestedModes = [];
   const updates = {
     status: () => current,
-    start: () => {
+    start: mode => {
+      requestedModes.push(mode);
       if (current.status === 'running') return { started: false, task: current };
       starts++; current = { id: 'test-job', status: 'running', modules: [] };
       return { started: true, task: current };
@@ -127,6 +128,10 @@ test('HTTP API starts once, exposes progress, rejects cross-site requests and se
   assert.equal((await fetch(`${base}/api/update`, options)).status, 202);
   assert.equal((await fetch(`${base}/api/update`, options)).status, 200);
   assert.equal(starts, 1);
+  assert.equal((await fetch(`${base}/api/update/simple`, options)).status, 200);
+  assert.deepEqual(requestedModes, ['full', 'full', 'simple']);
+  assert.equal((await fetch(`${base}/api/update/simple`)).status, 405);
+  assert.equal((await fetch(`${base}/api/update/simple`, { ...options, headers: { ...options.headers, Origin: 'https://foreign.example' } })).status, 403);
   assert.equal((await (await fetch(`${base}/api/update/status`)).json()).id, 'test-job');
   assert.equal((await fetch(`${base}/api/update`, { ...options, headers: { ...options.headers, Origin: 'https://foreign.example' } })).status, 403);
   assert.equal((await fetch(`${base}/api/update`, { method: 'POST' })).status, 415);

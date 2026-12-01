@@ -18,7 +18,7 @@ export function poolUrl(kind, date, page = 1) {
     filter: 'HS,GEM2STAR', date: date.replaceAll('-', ''), order_field: '199112', order_type: '0' });
   return url;
 }
-async function request(url, encoding = 'json') {
+export async function request(url, encoding = 'json') {
   let error;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -72,9 +72,9 @@ export async function fetchBreadth(date, { get = request, delay = 600 } = {}) {
   throw new Error('行情分页超过上限');
 }
 const clean = text => text.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
-export function parseExtremes(html, expectedDate) {
+export function parseExtremes(html, expectedDate, { allowPreviousDate = false } = {}) {
   const date = html.match(/更新时间[：:]\s*(\d{4}-\d{2}-\d{2})/)?.[1];
-  if (date !== expectedDate) throw new Error(`新高新低日期不符: ${date ?? '未识别'}`);
+  if (!date || date !== expectedDate && !(allowPreviousDate && date < expectedDate)) throw new Error(`新高新低日期不符: ${date ?? '未识别'}`);
   if (!/board="2">一年新[高低]/.test(html)) throw new Error('新高新低榜单周期定义缺失');
   const body = html.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/)?.[1];
   if (body == null) throw new Error('新高新低表格缺失');
@@ -90,13 +90,15 @@ export function parseExtremes(html, expectedDate) {
   const pageInfo = html.match(/page_info[^>]*>\s*(\d+)\/(\d+)/);
   return { date, rows, page: Number(pageInfo?.[1] ?? 1), pages: Number(pageInfo?.[2] ?? 1) };
 }
-export async function fetchExtremes(kind, date, { get = request, delay = 600 } = {}) {
+export async function fetchExtremes(kind, date, { get = request, delay = 600, allowPreviousDate = false } = {}) {
   if (!['cxg', 'cxd'].includes(kind)) throw new Error('未知新高新低榜单');
-  const rows = [], pages = [], seen = new Set(); let expectedPages;
+  const rows = [], pages = [], seen = new Set(); let expectedPages, actualDate;
   for (let pn = 1; pn <= 100; pn++) {
     if (pn > 1) await sleep(delay);
     const url = `https://data.10jqka.com.cn/rank/${kind}/board/2/${pn === 1 ? '' : `field/stockcode/order/asc/page/${pn}/`}`;
-    const html = await get(url, 'gb18030'), page = parseExtremes(html, date);
+    const html = await get(url, 'gb18030'), page = parseExtremes(html, date, { allowPreviousDate });
+    actualDate ??= page.date;
+    if (page.date !== actualDate) throw new Error('新高新低分页混合日期');
     expectedPages ??= page.pages;
     if (page.pages !== expectedPages || page.page !== pn) throw new Error('新高新低分页不符');
     pages.push({ url, html });
@@ -104,7 +106,7 @@ export async function fetchExtremes(kind, date, { get = request, delay = 600 } =
       if (seen.has(row.code)) throw new Error('新高新低分页重复');
       seen.add(row.code); rows.push(row);
     }
-    if (pn >= page.pages) return { date, period: '原站一年口径（board=2），非独立复算52周', rows, pages };
+    if (pn >= page.pages) return { date: actualDate, period: '原站一年口径（board=2），非独立复算52周', rows, pages };
     if (!page.rows.length) throw new Error('新高新低分页提前结束');
   }
   throw new Error('新高新低分页超过上限');

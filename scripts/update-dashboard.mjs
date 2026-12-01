@@ -4,6 +4,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { syncDashboard } from './sync-dashboard-data.mjs';
+import { collectSimple, SIMPLE_MODULES } from './fetch-simple-dashboard.mjs';
 
 const scripts = dirname(fileURLToPath(import.meta.url));
 const jobs = [
@@ -80,9 +81,23 @@ async function publish(source, target, id) {
   }
 }
 
-export function createUpdateManager({ root = resolve(scripts, '..'), run = runScript } = {}) {
+export function createUpdateManager({ root = resolve(scripts, '..'), run = runScript, simpleCollect = collectSimple } = {}) {
   let task = { status: 'idle', modules: [] };
   let pending = Promise.resolve();
+  async function executeSimple(current) {
+    const dataDir = join(root, 'frontend/dist/data'), path = join(dataDir, 'simple-dashboard.json');
+    try {
+      const baseline = JSON.parse(await readFile(join(dataDir, 'dashboard.json'), 'utf8'));
+      let previous;
+      try { previous = JSON.parse(await readFile(path, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const patch = await simpleCollect({ baseline, previous, modules: current.modules });
+      await writeFile(`${path}.tmp`, JSON.stringify(patch));
+      await rename(`${path}.tmp`, path);
+      current.status = current.modules.every(module => module.status === 'succeeded') ? 'succeeded' : 'partial';
+      current.message = `${current.status === 'partial' ? '部分盘中数据更新失败，成功项已更新；失败项保留原日期。' : '简易版采集完成。'}融资及ETF沿用最近一次全量快照；一年新高展示源站最新披露日度榜单（各项实际日期见卡片）。`;
+    } catch (error) { current.status = 'failed'; current.message = error.message.slice(0, 500); }
+    finally { current.finishedAt = new Date().toISOString(); }
+  }
   async function execute(current) {
     const workspace = join(root, 'data/update-runs', current.id);
     const stagedData = join(workspace, 'frontend/dist/data'), liveData = join(root, 'frontend/dist/data');
@@ -120,11 +135,12 @@ export function createUpdateManager({ root = resolve(scripts, '..'), run = runSc
   }
   return {
     status: () => structuredClone(task),
-    start() {
+    start(mode = 'full') {
+      if (!['full', 'simple'].includes(mode)) throw new Error('未知采集模式');
       if (task.status === 'running') return { started: false, task: this.status() };
-      task = { id: randomUUID(), status: 'running', startedAt: new Date().toISOString(), message: '正在准备更新',
-        modules: jobs.map(([key, name]) => ({ key, name, status: 'pending', message: '等待采集' })) };
-      pending = execute(task);
+      task = { id: randomUUID(), mode, status: 'running', startedAt: new Date().toISOString(), message: '正在准备更新',
+        modules: (mode === 'simple' ? SIMPLE_MODULES : jobs).map(([key, name]) => ({ key, name, status: 'pending', message: '等待采集' })) };
+      pending = mode === 'simple' ? executeSimple(task) : execute(task);
       return { started: true, task: this.status() };
     },
     wait: () => pending,

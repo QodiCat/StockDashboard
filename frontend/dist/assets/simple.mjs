@@ -1,4 +1,4 @@
-import { simpleSummary, collectionIntervalMs } from './simple-model.mjs';
+import { simpleSummary, collectionIntervalMs, mergeSimpleSnapshot } from './simple-model.mjs';
 import { attachDashboardUpdate } from './dashboard-update.mjs';
 import { format } from './margin-model.mjs';
 
@@ -21,7 +21,8 @@ function ranking(id, rows, name, code, number, display, empty = '当前没有符
 }
 function render(data) {
   const model = simpleSummary(data), s = model.sentiment;
-  $('#snapshot-time').textContent = `情绪 ${s.date} · 快照 ${dateTime(data.builtAt)}`;
+  const limitDate = s.board.date || s.date, breadthDate = s.breadth.date || s.date, highDate = s.extremes.highDate || s.date;
+  $('#snapshot-time').textContent = `涨跌停 ${limitDate} · 快照 ${dateTime(data.builtAt)}`;
   $('#margin-balance').textContent = format(model.margin.RZYE);
   $('#margin-date').textContent = `披露 ${model.margin.DIM_DATE.slice(0, 10)}`;
   $('#buy-ratio').textContent = value(model.ratio.value, '%');
@@ -31,10 +32,11 @@ function render(data) {
   $('#etf-flow').className = sign(model.flow?.value);
   $('#flow-coverage').textContent = model.flow ? `${model.flowDate} · ${model.flow.covered}/${model.flow.total}只${model.flow.complete ? '' : ' · 部分合计'}` : '等待同日净值匹配';
   for (const [id, n] of [['limit-up', s.board.limitUp], ['limit-down', s.board.limitDown], ['up-count', s.breadth.up], ['down-count', s.breadth.down]]) $(`#${id}`).textContent = value(n);
-  $('#limit-scope').textContent = `${s.date} · 默认沪深股池，不含北交所`;
-  $('#breadth-note').textContent = `沪深京A股，含ST · 平盘 ${value(s.breadth.flat)} 家 · 未纳入 ${value(s.breadth.excluded)} 家`;
+  $('#limit-scope').textContent = `${limitDate} · 默认沪深股池，不含北交所`;
+  const quoteTime = s.breadth.quoteAt ? new Date(s.breadth.quoteAt).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '';
+  $('#breadth-note').textContent = `${breadthDate}${quoteTime ? ` ${quoteTime} · 盘中行情` : ''} · 沪深京A股，含ST · 平盘 ${value(s.breadth.flat)} 家 · 未纳入 ${value(s.breadth.excluded)} 家`;
   $('#break-rate').textContent = value(s.board.breakRatePercent, '%');
-  $('#break-detail').textContent = `炸板 ${s.board.broken} 只 / 触板 ${s.board.touched} 只`;
+  $('#break-detail').textContent = `${limitDate} · 炸板 ${s.board.broken} 只 / 触板 ${s.board.touched} 只`;
   ranking('#etf-leaders', model.leaders, r => r.name, r => r.code, r => r.amount, signedAmount, data.etfFlow ? '当日已匹配样本无正向估算净流入' : '暂无可计算的同日基金净值');
   $('#etf-leaders-note').textContent = `${model.flowDate} · 单日估算，已匹配净值样本`;
   ranking('#board-leaders', model.boardLeaders, r => r.name, r => r.code, r => r.mainFlow, signedAmount);
@@ -56,18 +58,23 @@ function render(data) {
     row.append(node('span', group.height === 1 ? '首板' : `${group.height}板`, 'distribution-label'), track, count); return row;
   }));
   ranking('#year-highs', model.highs, r => r.name, r => r.code, r => r.rate, n => `${n > 0 ? '+' : ''}${value(n, '%')}`, '当日一年新高榜无记录');
-  $('#dates-note').textContent = `数据日期：情绪 ${s.date} · 板块 ${model.boardDates.join('/')} · 两融 ${model.margin.DIM_DATE.slice(0, 10)} · ETF ${model.flowDate}`;
+  $('#dates-note').textContent = `数据日期：涨跌停/连板 ${limitDate} · 涨跌家数 ${breadthDate} · 一年新高 ${highDate} · 板块 ${model.boardDates.join('/')} · 两融 ${model.margin.DIM_DATE.slice(0, 10)} · ETF ${model.flowDate}`;
+  $('#year-highs-note').textContent = `${highDate} · 最新披露日度榜单（非盘中统计），按该日涨幅排序，含ST`;
 }
 async function load() {
   if (loading) return loading;
   loading = (async () => {
     try {
-      const response = await fetch('data/dashboard.json', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      const options = () => ({ cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      const [response, patch] = await Promise.all([
+        fetch('data/dashboard.json', options()),
+        fetch('data/simple-dashboard.json', options()).then(response => response.ok ? response.json() : null).catch(() => null),
+      ]);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
+      const data = mergeSimpleSnapshot(await response.json(), patch);
       if (!data.sentiment?.details || !data.boards?.industry?.today || !data.marginOverview?.rows?.all) throw new Error('快照数据不完整');
       render(data); snapshot = data;
-      $('#load-status').textContent = '已加载已采集快照；手动刷新会重新采集，完成后自动展示。各模块日期独立。';
+      $('#load-status').textContent = '自动采集仅更新本页盘中数据；融资及ETF日度指标沿用最近一次全量快照，手动刷新可更新。各项保留实际日期。';
       $('#load-status').classList.remove('error'); return true;
     } catch (error) {
       $('#load-status').textContent = `加载失败：${error.message}。${snapshot ? '继续显示上次数据。' : '请通过本地看板服务打开。'}`;
@@ -91,7 +98,7 @@ function tick() {
   if (updater.isBusy()) { $('#auto-status').textContent = `每${interval / 1000}秒 · 采集中，等待完成`; return; }
   const seconds = Math.max(0, Math.ceil((next - now.getTime()) / 1000));
   $('#auto-status').textContent = `每${interval / 1000}秒 · 下次 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  if (seconds === 0) { next = now.getTime() + interval; void updater.start(); }
+  if (seconds === 0) { next = now.getTime() + interval; void updater.start('simple'); }
 }
 tick();
 let clock = setInterval(tick, 1000);

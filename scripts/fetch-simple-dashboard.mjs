@@ -2,6 +2,7 @@ import { fetchBoards, createRequester, ENDPOINTS } from './fetch-eastmoney.mjs';
 import { normalizeBoard } from './sync-dashboard-data.mjs';
 import { fetchPool, fetchExtremes, calculateBreadth, calculateBoardStats, request } from './fetch-sentiment.mjs';
 import { fetchLiveBreadth, LIVE_ENDPOINT } from './fetch-live-breadth.mjs';
+import { fetchIndustrySummary, fetchMarketBreadth } from './fetch-quote-summary.mjs';
 
 const boardRequest = createRequester({ endpoints: [LIVE_ENDPOINT, ...ENDPOINTS], timeout: 5000 });
 const fetchSimpleIndustry = (type, options) => fetchBoards(type, { ...options, get: async (url, type, period) => (await boardRequest(url, type, period)).payload });
@@ -44,15 +45,25 @@ export async function collectSimple({ baseline, previous, modules, now = new Dat
   const patch = previous?.baseBuiltAt === baseline.builtAt ? structuredClone(previous) : { baseBuiltAt: baseline.builtAt };
   const jobs = [
     async () => {
-      const result = await (sources.boards || fetchSimpleIndustry)('industry', { period: 'today' });
+      let result;
+      if (sources.boards) result = await sources.boards('industry', { period: 'today' });
+      else {
+        try { result = await fetchIndustrySummary(patch.industry || baseline.boards.industry.today, date); }
+        catch { result = await fetchSimpleIndustry('industry', { period: 'today' }); }
+      }
       const board = normalizeBoard(result);
       if (board.dates.length !== 1 || board.dates[0] !== date) throw new Error(`行业资金日期不符: ${board.dates.join('/')}`);
-      patch.industry = board;
+      patch.industry = { ...board, source: result.source, universeDates: result.universeDates };
     },
     async () => { patch.limits = await (sources.limits || fetchSimpleLimits)(date); },
     async () => {
-      const result = await (sources.breadth || fetchLiveBreadth)(date);
-      patch.breadth = { ...calculateBreadth(result.rows), total: result.total, date, scope: result.source, quoteAt: result.quoteAt };
+      let result;
+      if (sources.breadth) result = await sources.breadth(date);
+      else {
+        try { result = await fetchMarketBreadth(date); }
+        catch { result = await fetchLiveBreadth(date); }
+      }
+      patch.breadth = { ...(result.counts || calculateBreadth(result.rows)), total: result.total, date, scope: result.source, quoteAt: result.quoteAt, method: result.method };
     },
     async () => {
       const result = await (sources.high || fetchExtremes)('cxg', date, { allowPreviousDate: true });
@@ -65,9 +76,15 @@ export async function collectSimple({ baseline, previous, modules, now = new Dat
   await Promise.allSettled(jobs.map(async (job, index) => {
     const module = modules[index]; module.status = 'running'; module.message = '正在采集简易版所需数据';
     try { const message = await job(); module.status = 'succeeded'; module.message = message || '已更新'; }
-    catch (error) { module.status = 'failed'; module.message = `${error.message.slice(0, 350)}；保留该项上次数据`; }
+    catch (error) {
+      module.status = 'failed'; module.detail = error.detail || error.message;
+      module.message = /fetch failed|UND_ERR|ECONN|连接|接口请求失败/.test(module.detail)
+        ? '行情连接暂时中断；保留上次成功数据，下次采集时重试'
+        : `${error.message.slice(0, 120)}；保留该项上次数据`;
+    }
   }));
   if (!modules.some(module => module.status === 'succeeded')) throw new Error('简易版来源均未更新，保留上次快照');
   patch.builtAt = now.toISOString();
+  patch.collection = Object.fromEntries(modules.map(module => [module.key, { status: module.status, message: module.message }]));
   return patch;
 }

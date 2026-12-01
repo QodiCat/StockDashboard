@@ -3,7 +3,7 @@ import { finite, sortedRows } from './dashboard-model.mjs';
 export function mergeSimpleSnapshot(baseline, patch) {
   if (!patch || patch.baseBuiltAt !== baseline.builtAt) return baseline;
   const s = baseline.sentiment;
-  return { ...baseline, builtAt: patch.builtAt,
+  return { ...baseline, builtAt: patch.builtAt, simpleCollection: patch.collection,
     boards: { ...baseline.boards, industry: { ...baseline.boards.industry, today: patch.industry || baseline.boards.industry.today } },
     sentiment: { ...s,
       board: patch.limits ? { ...s.board, ...patch.limits.board } : s.board,

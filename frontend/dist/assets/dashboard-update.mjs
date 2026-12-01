@@ -30,6 +30,7 @@ export function attachDashboardUpdate({ onComplete, fetcher = fetch, pollMs = 15
     list.replaceChildren(...task.modules.map(module => {
       const item = document.createElement('li');
       item.dataset.status = module.status;
+      if (module.detail) item.title = module.detail;
       item.textContent = `${module.name} · ${labels[module.status] || module.status}：${module.message}`;
       return item;
     }));

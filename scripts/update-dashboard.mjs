@@ -94,7 +94,10 @@ export function createUpdateManager({ root = resolve(scripts, '..'), run = runSc
       await writeFile(`${path}.tmp`, JSON.stringify(patch));
       await rename(`${path}.tmp`, path);
       current.status = current.modules.every(module => module.status === 'succeeded') ? 'succeeded' : 'partial';
-      current.message = `${current.status === 'partial' ? '部分盘中数据更新失败，成功项已更新；失败项保留原日期。' : '简易版采集完成。'}融资及ETF沿用最近一次全量快照；一年新高展示源站最新披露日度榜单（各项实际日期见卡片）。`;
+      const failedNames = current.modules.filter(module => module.status !== 'succeeded').map(module => module.name).join('、');
+      current.message = current.status === 'partial'
+        ? `${failedNames}暂未更新，保留上次成功数据；其余项已更新。各项数据时间见卡片。`
+        : '简易采集完成；各项数据时间见卡片，日度指标沿用已披露快照。';
     } catch (error) { current.status = 'failed'; current.message = error.message.slice(0, 500); }
     finally { current.finishedAt = new Date().toISOString(); }
   }

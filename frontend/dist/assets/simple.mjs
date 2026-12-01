@@ -21,6 +21,11 @@ function ranking(id, rows, name, code, number, display, empty = '当前没有符
 }
 function render(data) {
   const model = simpleSummary(data), s = model.sentiment;
+  const sourceNote = (id, text, key) => {
+    const stale = data.simpleCollection?.[key]?.status === 'failed', el = $(id);
+    el.textContent = `${text}${stale ? ' · 本次更新失败，显示上次成功数据' : ''}`;
+    el.classList.toggle('stale', stale);
+  };
   const limitDate = s.board.date || s.date, breadthDate = s.breadth.date || s.date, highDate = s.extremes.highDate || s.date;
   $('#snapshot-time').textContent = `涨跌停 ${limitDate} · 快照 ${dateTime(data.builtAt)}`;
   $('#margin-balance').textContent = format(model.margin.RZYE);
@@ -32,15 +37,19 @@ function render(data) {
   $('#etf-flow').className = sign(model.flow?.value);
   $('#flow-coverage').textContent = model.flow ? `${model.flowDate} · ${model.flow.covered}/${model.flow.total}只${model.flow.complete ? '' : ' · 部分合计'}` : '等待同日净值匹配';
   for (const [id, n] of [['limit-up', s.board.limitUp], ['limit-down', s.board.limitDown], ['up-count', s.breadth.up], ['down-count', s.breadth.down]]) $(`#${id}`).textContent = value(n);
-  $('#limit-scope').textContent = `${limitDate} · 默认沪深股池，不含北交所`;
+  sourceNote('#limit-scope', `${limitDate} · 默认沪深股池，不含北交所`, 'limits');
   const quoteTime = s.breadth.quoteAt ? new Date(s.breadth.quoteAt).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '';
-  $('#breadth-note').textContent = `${breadthDate}${quoteTime ? ` ${quoteTime} · 盘中行情` : ''} · 沪深京A股，含ST · 平盘 ${value(s.breadth.flat)} 家 · 未纳入 ${value(s.breadth.excluded)} 家`;
+  sourceNote('#breadth-note', `${breadthDate}${quoteTime ? ` ${quoteTime}` : ''} · 沪深京A股，含ST · 平盘 ${value(s.breadth.flat)} 家${s.breadth.method === 'market-summary' ? ' · 市场汇总' : ` · 未纳入 ${value(s.breadth.excluded)} 家`}`, 'breadth');
+  $('#breadth-note').title = s.breadth.scope || '';
   $('#break-rate').textContent = value(s.board.breakRatePercent, '%');
   $('#break-detail').textContent = `${limitDate} · 炸板 ${s.board.broken} 只 / 触板 ${s.board.touched} 只`;
   ranking('#etf-leaders', model.leaders, r => r.name, r => r.code, r => r.amount, signedAmount, data.etfFlow ? '当日已匹配样本无正向估算净流入' : '暂无可计算的同日基金净值');
   $('#etf-leaders-note').textContent = `${model.flowDate} · 单日估算，已匹配净值样本`;
   ranking('#board-leaders', model.boardLeaders, r => r.name, r => r.code, r => r.mainFlow, signedAmount);
-  $('#board-leaders-note').textContent = `${model.boardDates.join(' / ') || '日期缺失'} · 行业主力净流入`;
+  const industry = data.boards.industry.today;
+  const industryTime = Math.max(...industry.rows.map(row => row.updatedAt || 0));
+  sourceNote('#board-leaders-note', `${model.boardDates.join(' / ') || '日期缺失'}${industryTime ? ` ${new Date(industryTime * 1000).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}` : ''} · 行业主力净流入${industry.source ? `（已知${industry.rows.length}行业）` : ''}`, 'industry');
+  $('#board-leaders-note').title = industry.source || '';
   ranking('#continuous-etf', model.continuous, r => r.name, r => r.code, r => r.amount, signedAmount, '暂无连续5日均为正的完整估算样本');
   $('#continuous-note').textContent = `截至 ${model.flowDate} · 连续5个披露日为正，按5日合计排序`;
   const ladder = $('#ladder');
